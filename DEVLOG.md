@@ -11,6 +11,8 @@
 - **GitHub Repository**：https://github.com/mayfish22/political-brawl
 - **Google Drive 協作資料夾**：https://drive.google.com/drive/folders/1bsG8FlrLOy3SxLtaaN3coNtnMG754mx1
   - Drive 資料夾 ID：`1bsG8FlrLOy3SxLtaaN3coNtnMG754mx1`
+- **Google Drive 圖檔資源資料夾（`assets/`）**：https://drive.google.com/drive/folders/1XTqHCVr-JPQfGNMk-KA4dRPmLxyGm9o1
+  - 內含 2 張場景圖（`title-bg.jpg`、`stage-bg.jpg`）及 `sprites/` 子資料夾（https://drive.google.com/drive/folders/1kzJUpw2HNdXdSV359iRA-C4tLrlNKRnd ，含全部 10 位角色精靈圖表）
 - **目前狀態**：v2.0.1 已發佈上線（2026-12-15，全 10 位角色參戰、反輕拳無限連段保護、頂部常駐版號顯示）
 
 ---
@@ -66,8 +68,9 @@
 
 ## 3. 開發與部署歷程記錄（Changelog）
 
-### 2026-12-15 (v2.0.1) — 網頁常駐版號顯示
+### 2026-12-15 (v2.0.1) — 網頁常駐版號顯示與圖檔資源歸檔
 - **介面版號呈現**：於 `index.html` 頂部工具列（`#app-version-badge`）、標題畫面（`#title-version-badge`）與招式說明彈窗（`#help-version-badge`）加入版號徽章，並集中由常數 `APP_VERSION`（及 `syncVersionBadges()`）統一維護。
+- **Google Drive 圖檔歸檔**：於 Google Drive `political_brawl/` 內建立 `assets/`（ID：`1XTqHCVr-JPQfGNMk-KA4dRPmLxyGm9o1`）與 `assets/sprites/`（ID：`1kzJUpw2HNdXdSV359iRA-C4tLrlNKRnd`），與 GitHub 倉庫結構一致地保存全部 2 張場景圖與 10 位角色精靈圖表，便於協作者查找。
 - **文件與同步**：更新 `DEVLOG.md` 並同步至 GitHub Pages 與 Google Drive。
 
 ### 2026-12-15 (v2.0) — 全 10 位標題角色實裝、反輕拳連死修正與 `assets/` 模組化
