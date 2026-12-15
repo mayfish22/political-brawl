@@ -6,14 +6,14 @@
 
 ## 1. 專案總覽
 
-- **專案名稱**：政壇大亂鬥：投開票所對決 (`1P VS PC`) — Web Arcade Edition **v2.0.1**
+- **專案名稱**：政壇大亂鬥：六合夜市 3D × 投開票所對決 (`1P VS PC`) — Web Arcade Edition **v3.0.0**
 - **線上遊玩網址（GitHub Pages）**：https://mayfish22.github.io/political-brawl/
 - **GitHub Repository**：https://github.com/mayfish22/political-brawl
 - **Google Drive 協作資料夾**：https://drive.google.com/drive/folders/1bsG8FlrLOy3SxLtaaN3coNtnMG754mx1
   - Drive 資料夾 ID：`1bsG8FlrLOy3SxLtaaN3coNtnMG754mx1`
 - **Google Drive 圖檔資源資料夾（`assets/`）**：https://drive.google.com/drive/folders/1XTqHCVr-JPQfGNMk-KA4dRPmLxyGm9o1
   - 內含 2 張場景圖（`title-bg.jpg`、`stage-bg.jpg`）及 `sprites/` 子資料夾（https://drive.google.com/drive/folders/1kzJUpw2HNdXdSV359iRA-C4tLrlNKRnd ，含全部 10 位角色精靈圖表）
-- **目前狀態**：v2.0.1 已發佈上線（2026-12-15，全 10 位角色參戰、反輕拳無限連段保護、頂部常駐版號顯示）
+- **目前狀態**：v3.0.0 已發佈上線（2026-12-15，2D 人物 × 3D 六合夜市、場景物件互動、四大破壞系統、全 10 位角色、反無限連段保護、常駐版號）
 
 ---
 
@@ -22,7 +22,8 @@
 ### 2.1 檔案清單
 | 檔案 / 目錄 | 說明 |
 | --- | --- |
-| `index.html` | 遊戲主程式（約 93 KB），含 HTML 選單 UI、Canvas 2D 格鬥引擎、10 位角色定義、防無限連段戰鬥系統與 Web Audio 音效合成 |
+| `index.html` | 遊戲主頁面外殼（雙畫布 `#gl-canvas` + `#game-canvas`、3D/2D 舞台切換、觸控按鍵列與 ES Module 入口） |
+| `js/` | 模組化引擎與 3D 資源：`game.js`、`scene3d.js`、`clothDamage.js`、`roster.js`、`sfx.js`、`vendor/three.module.min.js`（Three.js r170） |
 | `assets/title-bg.jpg` | 標題畫面背景（`1280×720` JPEG） |
 | `assets/stage-bg.jpg` | 投開票所對戰場景背景（`1280×720` JPEG） |
 | `assets/sprites/*.png` | 全 10 位角色精靈圖表（統一 `720×800` RGBA PNG，3 欄 × 4 列、`240×200` 格狀對齊）：`rocket`、`saber`、`mega`、`veg`、`tariff`、`aura`、`wind`、`shield`、`podium`、`doc` |
@@ -126,7 +127,43 @@ python3 -m http.server 8000
 
 - [x] **資源檔案模組化**：已將內嵌 Base64 圖片抽離至 `assets/` 與 `assets/sprites/`（v2.0 完成）。
 - [x] **新增更多政壇主題角色**：已將標題畫面全 10 位角色實裝為可玩角色（v2.0 完成）。
-- [ ] **JS / CSS 模組拆檔與 Tailwind 靜態編譯**：進一步將 `index.html` 內的引擎腳本拆分為 `js/` 模組，並編譯靜態 Tailwind CSS 以支援完全離線遊玩與加速載入。
+- [x] **JS 模組拆檔**（v3.0.0 已完成拆分為 `js/roster.js`、`js/sfx.js`、`js/clothDamage.js`、`js/scene3d.js`、`js/game.js`；後續可再補 Tailwind 靜態編譯實現 100% 離線 CSS）。
 - [ ] **遊戲功能擴充**：
   - 加入本地 2P 雙人對戰模式（鍵盤分區或雙手把支援）。
-  - 新增更多特色對戰場地（例如議場、辯論台）、背景音樂（BGM）與音效音量細部調整。
+  - 新增更多 3D 對戰場地（立法院議場 3D、總統府凱道 3D）、背景音樂（BGM）與音效音量細部調整。
+
+---
+
+## 6. v3.0.0 重大升級記錄（2026-12-15）：2D 人物 × 3D 六合夜市 × 物件互動 × 四大破壞
+
+### 6.1 核心架構重構（ES Modules + Three.js r170）
+將原本單檔 `<script>` 重構為清潔模組化前端結構（免建置工具，原生瀏覽器 ES Modules 直接載入）：
+- `index.html`：版號升級 `v3.0.0`、加入 SVG inline favicon（消除 404）、雙層畫布（`#gl-canvas` 3D 底層 + `#game-canvas` 2D HUD／特效層）、舞台切換器（`🏮 六合夜市 (3D)` / `🗳️ 投開票所 (2D)`）與 `[E]` 觸控按鈕。
+- `js/vendor/three.module.min.js`：離線同梱 Three.js r170 ES Module（無外部 CDN 依賴與 CORS 風險）。
+- `js/roster.js`：版號與常數、雙舞台定義（`STAGES`）、10 位角色破衣色板與眼鏡設定、6 種夜市物件數值（`PROP_DEFS`）、3 階 AI 設定（`DIFF_CONFIG`）。
+- `js/sfx.js`：擴充 Web Audio API 音效庫，新增 `pickup`、`gulp`、`metalClang`、`woodSmash`、`explosion`、`terrainCrack`、`clothRip`。
+- `js/clothDamage.js`：`FighterSpriteRenderer` 離屏畫布（`240×200` `CanvasTexture`），依受擊與血量即時合成 4 段衣物破損（完好 → 微破 → 大破 → 襤褸覺醒 `ATK +12%`）、燒灼焦痕、繃帶／破鏡片與飛散布片。
+- `js/scene3d.js`：Three.js 3D 高雄六合夜市場景（`六合觀光夜市` 霓虹牌樓、高雄騎樓透天厝群與直式招牌、12 盞懸掛搖曳紅燈籠、5 座可破壞夜市攤販、7 塊可破壞柏油路面 + 地下管線與蒸氣坑洞、3D 道具網格、2D 角色平面投影與動態鏡頭）。
+- `js/game.js`：完整主遊戲迴圈、道具空投／拾取／揮擊／舉盾／飲用／投擲引爆、四大破壞聯動判定、搶道具 AI 與反無限連段系統（保留 `MAX_LIGHT_CHAIN = 3`、`MAX_COMBO_HITS = 5`、牆角推開與 `Shift`/`S` 主動受身）。
+
+### 6.2 場景物件與四大破壞系統規格
+1. **場景物件（按 `E` 鍵互動）**：
+   - `紅塑膠椅`（3 次耐久，揮擊 96／投擲 105）
+   - `熱炒大鐵鍋`（3 次耐久，揮擊 118／投擲 115，金屬敲擊音效）
+   - `攤販招牌盾`（耐久 160，持有防禦減傷 **95%**，亦可投擲 92）
+   - `木瓜牛奶`（飲用即回 **+220 HP / +18 氣**）
+   - `鹽酥雞蚵仔煎`（享用回 **+150 HP + 6 秒 ATK +20%**）
+   - `夜市瓦斯桶`（受擊或 `[E]` 投擲引爆：爆破傷 **148**、半徑 **235**、同時重創地形與攤販）
+2. **場景破壞**：5 座夜市攤販（`鄭老牌木瓜牛奶`、`炭烤胡椒餅`、`六合海鮮蚵仔煎`、`阿明鹽酥雞`、`夜市彈珠台`）與 12 盞紅燈籠皆可擊毀；攤販全毀倒塌時掉落 `木瓜牛奶` 或 `夜市美食` 補給。
+3. **地形破壞**：7 塊柏油路面受重擊、投擲重物或瓦斯爆破會依「完好 → 龜裂 → 塌陷（露出地下管線與冒煙）」破壞，碎石坑洞造成微減速與重摔加傷。
+4. **物件破壞**：武器／招牌盾耐久歸零或投擲撞擊後碎裂成 3D 飛散碎片（塑膠、木屑、金屬）。
+5. **人物衣服破壞**：雙側 HUD 同步顯示衣物破損狀態標籤，進入第 4 段「襤褸覺醒」獲得 `ATK +12%` 覺醒加成。
+
+### 6.3 實機瀏覽器驗證結果（v3.0.0）
+- 測試流程：Playwright 啟動實機載入 `http://127.0.0.1:8765/`（`蔬果大師` VS `質詢戰神`，預設 `🏮 六合夜市 (3D)` 簡單難度）。
+- 檢查成果：
+  - 主文件 HTTP `200 OK`、Console Errors / Page Errors 均為 **0**，版本徽章 `v3.0.0`、全 10 位角色頭像及 `[E]` 按鈕顯示正常。
+  - `#gl-canvas`（WebGL 3D 場景）正常疊加在 `#game-canvas` 下方，六合夜市霓虹牌樓、攤販、紅燈籠、地面與 2D 角色互動畫面清晰流暢。
+  - 實測確認 `[E]` 拾取／消費物件、`鄭老牌木瓜牛奶 攤位全毀！`／`炭烤胡椒餅 攤位全毀！`（場景破壞＋掉落夜市美食）、`路面龜裂！`／`地形崩塌！`（地形破壞）、雙角色「服裝完好 → 衣衫微破 → 服裝大破 → 襤褸覺醒 ATK+12%」（人物破衣）以及 `★奧義就緒 [U]`／多段連擊皆正確觸發。
+- 線上發佈驗證：已同步更新至 GitHub Pages（https://mayfish22.github.io/political-brawl/）與 Google Drive 協作記錄。
+
