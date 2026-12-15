@@ -97,6 +97,7 @@
       <div class="flex items-center gap-2 min-w-0">
         <span class="px-2 py-0.5 text-xs font-black tracking-wider rounded bg-amber-400 text-amber-950 shrink-0">1P VS PC</span>
         <h1 class="text-sm sm:text-base font-black tracking-wide text-amber-300 truncate">政壇大亂鬥：投開票所對決</h1>
+        <span id="app-version-badge" class="px-2 py-0.5 text-[11px] font-mono font-bold tracking-wide rounded bg-slate-800 border border-amber-400/50 text-amber-200 shrink-0" title="發佈日期：2026-12-15">v2.0.1</span>
       </div>
       <div class="flex items-center gap-1.5 sm:gap-2 shrink-0">
         <button id="btn-help" type="button" class="px-2.5 py-1 text-xs font-bold rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-600 text-slate-200 transition">
@@ -122,8 +123,8 @@
       <div id="screen-title" class="absolute inset-0 flex flex-col justify-between p-2 sm:p-4 bg-gradient-to-t from-slate-950/95 via-slate-950/30 to-slate-950/15 overflow-y-auto">
         <!-- Top spacer so the title art banner & logo shine through -->
         <div class="flex justify-between items-start gap-2 shrink-0">
-          <div class="px-2.5 py-1 rounded-lg bg-slate-950/80 border border-amber-400/50 text-[10px] sm:text-xs font-bold text-amber-200 backdrop-blur-sm">
-            WEB ARCADE EDITION v2.0 ・ 全 10 位角色參戰
+          <div id="title-version-badge" class="px-2.5 py-1 rounded-lg bg-slate-950/80 border border-amber-400/50 text-[10px] sm:text-xs font-bold text-amber-200 backdrop-blur-sm">
+            WEB ARCADE EDITION v2.0.1 ・ 全 10 位角色參戰
           </div>
           <div id="record-badge" class="px-2.5 py-1 rounded-lg bg-slate-950/80 border border-sky-400/50 text-[10px] sm:text-xs font-bold text-sky-200 backdrop-blur-sm">
             戰績：0 勝 0 敗
@@ -237,9 +238,12 @@
       <!-- HELP / CONTROLS MODAL -->
       <div id="modal-help" class="hidden absolute inset-0 bg-slate-950/85 backdrop-blur-sm flex items-center justify-center p-3 z-30">
         <div class="w-full max-w-2xl max-h-[88%] overflow-y-auto bg-slate-900 border-2 border-sky-400 rounded-2xl p-4 sm:p-5 shadow-2xl">
-          <div class="flex items-center justify-between mb-3">
-            <h2 class="text-lg sm:text-xl font-black text-amber-300">操作方式、連段保護與全 10 位角色招式表</h2>
-            <button id="btn-close-help" type="button" class="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs font-bold text-slate-200 border border-slate-600">關閉</button>
+          <div class="flex items-center justify-between mb-3 gap-2">
+            <div class="flex items-center gap-2 min-w-0">
+              <h2 class="text-lg sm:text-xl font-black text-amber-300 truncate">操作方式、連段保護與全 10 位角色招式表</h2>
+              <span id="help-version-badge" class="px-2 py-0.5 text-[11px] font-mono font-bold rounded bg-slate-800 border border-amber-400/50 text-amber-200 shrink-0">v2.0.1</span>
+            </div>
+            <button id="btn-close-help" type="button" class="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs font-bold text-slate-200 border border-slate-600 shrink-0">關閉</button>
           </div>
           <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs sm:text-sm">
             <div class="bg-slate-950/80 border border-slate-700 rounded-xl p-3 space-y-1.5">
@@ -299,6 +303,7 @@
   // =========================================================================
   // 1. CONSTANTS & 10-CHARACTER ROSTER
   // =========================================================================
+  const APP_VERSION = 'v2.0.1';
   const W = 1280;
   const H = 720;
   const GROUND_Y = 635;
@@ -2522,10 +2527,21 @@
   document.getElementById('btn-title-help').addEventListener('click', openHelp);
   document.getElementById('btn-close-help').addEventListener('click', closeHelp);
 
+  function syncVersionBadges() {
+    const appBadge = document.getElementById('app-version-badge');
+    const titleBadge = document.getElementById('title-version-badge');
+    const helpBadge = document.getElementById('help-version-badge');
+    if (appBadge) appBadge.textContent = APP_VERSION;
+    if (titleBadge) titleBadge.textContent = `WEB ARCADE EDITION ${APP_VERSION} ・ 全 10 位角色參戰`;
+    if (helpBadge) helpBadge.textContent = APP_VERSION;
+  }
+
   // Test helper hook (non-intrusive read-only telemetry)
   window.__POLITICAL_BRAWL__ = {
+    version: APP_VERSION,
     getRosterOrder: () => ROSTER_ORDER.slice(),
     getState: () => ({
+      version: APP_VERSION,
       mode: game.mode,
       round: game.round,
       p1: game.p1 ? { id: game.p1.spec.id, hp: game.p1.hp, maxHp: game.p1.maxHp, sp: game.p1.sp, x: Math.round(game.p1.x), state: game.p1.state, invuln: +game.p1.invuln.toFixed(2), lightCd: +game.p1.lightCd.toFixed(2) } : null,
@@ -2535,8 +2551,10 @@
     })
   };
 
+  syncVersionBadges();
   window.addEventListener('resize', resizeCanvas);
   window.addEventListener('load', () => {
+    syncVersionBadges();
     saveRecord();
     buildRosterUI();
     resizeCanvas();

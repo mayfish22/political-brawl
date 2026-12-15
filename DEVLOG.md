@@ -6,12 +6,12 @@
 
 ## 1. 專案總覽
 
-- **專案名稱**：政壇大亂鬥：投開票所對決 (`1P VS PC`) — Web Arcade Edition **v2.0**
+- **專案名稱**：政壇大亂鬥：投開票所對決 (`1P VS PC`) — Web Arcade Edition **v2.0.1**
 - **線上遊玩網址（GitHub Pages）**：https://mayfish22.github.io/political-brawl/
 - **GitHub Repository**：https://github.com/mayfish22/political-brawl
 - **Google Drive 協作資料夾**：https://drive.google.com/drive/folders/1bsG8FlrLOy3SxLtaaN3coNtnMG754mx1
   - Drive 資料夾 ID：`1bsG8FlrLOy3SxLtaaN3coNtnMG754mx1`
-- **目前狀態**：v2.0 已實作並驗證（2026-12-15，全 10 位角色參戰、反輕拳無限連段保護、外部 `assets/` 資源分離）
+- **目前狀態**：v2.0.1 已發佈上線（2026-12-15，全 10 位角色參戰、反輕拳無限連段保護、頂部常駐版號顯示）
 
 ---
 
@@ -66,6 +66,10 @@
 
 ## 3. 開發與部署歷程記錄（Changelog）
 
+### 2026-12-15 (v2.0.1) — 網頁常駐版號顯示
+- **介面版號呈現**：於 `index.html` 頂部工具列（`#app-version-badge`）、標題畫面（`#title-version-badge`）與招式說明彈窗（`#help-version-badge`）加入版號徽章，並集中由常數 `APP_VERSION`（及 `syncVersionBadges()`）統一維護。
+- **文件與同步**：更新 `DEVLOG.md` 並同步至 GitHub Pages 與 Google Drive。
+
 ### 2026-12-15 (v2.0) — 全 10 位標題角色實裝、反輕拳連死修正與 `assets/` 模組化
 - **資源分離重構**：將原本內嵌於 `index.html` 的 Base64 背景與精靈圖檔抽離至 `assets/title-bg.jpg`、`assets/stage-bg.jpg` 與 `assets/sprites/{veg,aura}.png`。
 - **新增 8 位角色精靈表與去背品管**：依標題圖主視覺生成 `rocket`、`saber`、`mega`、`tariff`、`wind`、`shield`、`podium`、`doc` 的 3×4 精靈圖表，透過 Pillow 執行外圍 flood-fill 去背、底部地面陰影移除與腳間縫隙二次清邊、邊緣抗鋸齒除白邊及暗底（`#1e293b`）逐張檢視 QA，統一輸出為 `720×800` RGBA PNG（對齊基準線 `y = 188`）。
@@ -110,7 +114,7 @@ python3 -m http.server 8000
   - 放入 `assets/sprites/<id>.png`、於隱藏預載區塊新增 `<img>` 標籤，並在 `ROSTER` 與 `ROSTER_ORDER` 註冊即可自動生成選單按鈕與招式表。
 
 ### 4.4 同步更新提醒
-- 每次完成功能開發、數值平衡或部署調整後，請於本檔 **第 3 節 Changelog** 補上日期、異動摘要與對應 commit，並使用 `gdrive mutate update`（或手動上傳覆寫）將最新版 `DEVLOG.md` 同步至 Google Drive `political_brawl/` 資料夾。
+- 每次完成功能開發、數值平衡或部署調整後，請於 `index.html` 更新 `APP_VERSION` 常數（網頁各處版號將同步顯示），並在 **第 3 節 Changelog** 補上日期、異動摘要與對應 commit，最後使用 `gdrive mutate update`（或手動上傳覆寫）將最新版 `DEVLOG.md` 同步至 Google Drive `political_brawl/` 資料夾。
 - **Google Drive 共用權限提醒**：`political_brawl/` 資料夾目前為未開啟公開分享狀態（`Shared: false`），開始與其他人協作前，請先於 Google Drive 設定資料夾共用對象與權限。
 
 ---
