@@ -6,22 +6,25 @@
 
 ## 1. 專案總覽
 
-- **專案名稱**：政壇大亂鬥：投開票所對決 (`1P VS PC`)
+- **專案名稱**：政壇大亂鬥：投開票所對決 (`1P VS PC`) — Web Arcade Edition **v2.0**
 - **線上遊玩網址（GitHub Pages）**：https://mayfish22.github.io/political-brawl/
 - **GitHub Repository**：https://github.com/mayfish22/political-brawl
 - **Google Drive 協作資料夾**：https://drive.google.com/drive/folders/1bsG8FlrLOy3SxLtaaN3coNtnMG754mx1
   - Drive 資料夾 ID：`1bsG8FlrLOy3SxLtaaN3coNtnMG754mx1`
-- **目前狀態**：已發佈並驗證上線（2026-12-15，GitHub Pages `built` / `HTTP/2 200`）
+- **目前狀態**：v2.0 已實作並驗證（2026-12-15，全 10 位角色參戰、反輕拳無限連段保護、外部 `assets/` 資源分離）
 
 ---
 
 ## 2. 專案檔案與技術架構
 
 ### 2.1 檔案清單
-| 檔案 | 說明 |
+| 檔案 / 目錄 | 說明 |
 | --- | --- |
-| `index.html` | 遊戲主程式（約 1.79 MB，1,845 行），包含完整 HTML UI、CSS 樣式、內嵌 Base64 美術資源、Web Audio 音效合成與 Canvas 2D 遊戲引擎 |
-| `README.md` | 專案簡介、線上遊玩連結、鍵盤操作說明與協作連結 |
+| `index.html` | 遊戲主程式（約 93 KB），含 HTML 選單 UI、Canvas 2D 格鬥引擎、10 位角色定義、防無限連段戰鬥系統與 Web Audio 音效合成 |
+| `assets/title-bg.jpg` | 標題畫面背景（`1280×720` JPEG） |
+| `assets/stage-bg.jpg` | 投開票所對戰場景背景（`1280×720` JPEG） |
+| `assets/sprites/*.png` | 全 10 位角色精靈圖表（統一 `720×800` RGBA PNG，3 欄 × 4 列、`240×200` 格狀對齊）：`rocket`、`saber`、`mega`、`veg`、`tariff`、`aura`、`wind`、`shield`、`podium`、`doc` |
+| `README.md` | 專案簡介、線上遊玩連結、全 10 角色列表與操作／連段保護說明 |
 | `.nojekyll` | 空白標記檔，告知 GitHub Pages 略過 Jekyll 編譯，直接以純靜態檔案形式提供服務 |
 | `DEVLOG.md` | 本開發與部署記錄文件（於 GitHub 與 Google Drive 同步維護） |
 
@@ -30,97 +33,93 @@
 - **外部 CDN 相依**：
   - `Tailwind CSS 3.4.17`（`https://cdn.tailwindcss.com/3.4.17`）— UI 版面與選單樣式
   - `Google Fonts`（`Inter`、`Noto Sans TC`）— 繁體中文與街機介面字型
-- **內嵌靜態資源（無額外圖片/音訊檔）**：
-  - `asset-title-bg`（JPEG Base64 Data URI）：標題畫面背景
-  - `asset-stage-bg`（JPEG Base64 Data URI）：投開票所對戰場景背景
-  - `asset-veg-sheet`（PNG Base64 Data URI）：「蔬果大師」精靈圖表
-  - `asset-aura-sheet`（PNG Base64 Data URI）：「氣功戰神」精靈圖表
-  - Web Audio API（`SFX` 模組）：即時合成點擊、揮擊、重擊、防禦、氣功波、奧義與 K.O. 音效
-- **本地紀錄儲存**：使用瀏覽器 `localStorage`（key：`political_brawl_record`）保存玩家勝敗場數 `{ wins, losses }`。
+- **音效與資料儲存**：
+  - Web Audio API（`SFX` 模組）：依各角色 `projStyle` 即時合成點擊、揮擊、重擊、防禦、受身脫離、氣功波、奧義與 K.O. 音效（零外部音訊檔）。
+  - 本地戰績儲存：`localStorage`（key：`political_brawl_record`）保存玩家勝敗場數 `{ wins, losses }`。
 
-### 2.3 `index.html` 程式結構導覽
-`index.html` 內的遊戲邏輯以 IIFE（`'use strict'`）封裝，分為 8 個主要區塊：
+### 2.3 全 10 位可選角色（`ROSTER`）
+依主視覺圖從左至右收錄全 10 位角色（`ROSTER_ORDER`）：
 
-1. **1. CONSTANTS & ROSTER**（約 `L278`）
-   - 畫布解析度 `1280 × 720`（`GROUND_Y = 635`、`GRAVITY = 2150`）、精靈格尺寸 `CELL_W = 240`、`CELL_H = 200`。
-   - `ROSTER` 定義可選角色：
-     - `veg`（**蔬果大師／北農重擊王**）：`hp: 1000`、`speed: 350`、`jumpVel: -760`；重擊「高麗菜重擊！」、氣功「發大財氣功！」、奧義「奧義・台灣發大財！」。
-     - `aura`（**氣功戰神／雙極能量師**）：`hp: 960`、`speed: 385`、`jumpVel: -790`；重擊「雙氣升龍拳！」、氣功「雙極氣功波！」、奧義「奧義・雙極大氣功！」。
-   - `DIFF_CONFIG` 定義電腦 AI 三種難度：`easy`（簡單）、`normal`（普通）、`hard`（困難）。
-2. **2. WEB AUDIO SYNTHESIZER**（約 `L333`）
-   - `SFX` 模組管理 `AudioContext` 生命週期、頻率包絡 `tone()` 與濾波雜訊 `noise()`。
-3. **3. STATE & DOM REFERENCES**（約 `L429`）
-   - 綁定 `game-canvas`、各狀態覆蓋層（標題、暫停、結算、說明視窗）與 `localStorage` 戰績讀寫 `saveRecord()`。
-4. **4. FIGHTER FACTORY & COMBAT HELPERS**（約 `L519`）
-   - `createFighter()`、`resetRound()`、`startMatch()`、`startAttack()`（輕拳 / 重擊 / 耗 30 氣之氣功波 / 耗 100 氣之奧義）、`applyHit()`（含防禦減傷 75% 與 hitstop/震動反饋）、`triggerKO()`、`spawnWaveProjectile()`。
-5. **5. CPU AI CONTROLLER**（約 `L777`）
-   - `updateAI(dt)` 依據難度設定控制移動距離、閃避、格擋與必殺技反擊決策。
-6. **6. UPDATE LOOP**（約 `L890`）
-   - `updateFighter()`（每秒被動回氣 `+5.2`、重力與碰撞邊界）、`updateProjectiles()`、`update(dt)` 與 `finishMatch()`。
-7. **7. RENDERING**（約 `L1210`）
-   - `getSpriteCoords()` 讀取 `240×200` 精靈格（Row 0 待機與移動／防禦、Row 1 輕拳與重擊、Row 2 氣功與奧義、Row 3 受擊與 K.O. 倒地）。
-   - `drawFighter()`、`drawProjectiles()`、`drawHUD()`（血條殘影、氣力條與回合指示）、`render()` 與響應式縮放 `resizeCanvas()`。
-8. **8. INPUT & UI EVENT BINDINGS**（約 `L1698`）
-   - `mapKey()` 支援鍵盤雙組方向與攻擊鍵，同時綁定底部虛擬街機按鈕的 `pointerdown` / `pointerup` / `pointerleave` / `pointercancel` 事件，兼顧桌機與行動裝置觸控操作。
+| ID | 角色名稱 | 稱號 | HP / 速度 | 重擊（K） | 氣功波（L） | 超必殺奧義（U） | 專屬特性 |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| `rocket` | 火箭胖帥 | 飛彈煙火王 | 1080 / 320 | 火箭重砸 | 紅白飛彈 | 奧義・洲際煙火彈 | 重擊高傷 (`128`)、飛彈半徑 `+12` |
+| `saber` | 粉紅光劍姬 | 星戰應援使 | 920 / 410 | 粉紅光劍斬 | 愛心光劍波 | 奧義・原力粉紅星爆 | 高機動、近戰光劍攻擊距離 `+18px` |
+| `mega` | 大聲公女俠 | 分貝音浪手 | 950 / 395 | 擴音震爆擊 | 分貝音浪波 | 奧義・超音速全場吶喊 | 高速藍白音浪環 (`720px/s`) |
+| `veg` | 蔬果大師 | 北農重擊王 | 1020 / 350 | 高麗菜重擊 | 發大財氣功 | 奧義・台灣發大財 | 元祖重擊爆發與金幣波動 |
+| `tariff` | 金髮大亨 | 關稅震撼王 | 1050 / 340 | 關稅重磅鎚 | 黃金關稅波 | 奧義・超級加徵大衝擊 | 高傷鐵鎚重擊 (`124`) 與關稅印章波 |
+| `aura` | 氣功戰神 | 雙極能量師 | 980 / 385 | 雙氣升龍拳 | 雙極氣功波 | 奧義・雙極大氣功 | 升龍躍空重擊與雙極能量彈 |
+| `wind` | 翠風武者 | 旋風氣勁師 | 960 / 405 | 疾風破空掌 | 旋風氣刃 | 奧義・狂嵐龍捲破 | 升空破空重擊與高速旋風氣刃 |
+| `shield` | 戰術護盾俠 | 全息防禦者 | 1120 / 335 | 戰術光盾撞 | 六角光盾飛盤 | 奧義・全息堡壘爆破 | 最高血量、防禦減傷提升至 **85%** |
+| `podium` | 質詢戰神 | 拍桌咆哮王 | 1000 / 365 | 拍桌震撼擊 | 太離譜了！ | 奧義・全場質詢大咆哮 | 講台重砸配「太離譜了！」文字氣波 |
+| `doc` | 阿北記錄師 | SOP 筆記王 | 990 / 375 | SOP 鐵板砸 | 飛頁筆記彈 | 奧義・終極 SOP 龍捲 | 筆記飛頁連射與穩健機動 |
+
+### 2.4 反無限連段與受身保護機制
+為解決「連續輕拳 (`J`) 可無限硬直連死對手」的問題，於 `startAttack()`、`applyHit()`、`updateFighter()` 與 `updateAI()` 實作對稱式保護（1P 與 CPU 均適用）：
+- **輕拳連打上限與冷卻（`MAX_LIGHT_CHAIN = 3`）**：連續出輕拳第 3 次後會套用 `lightCd = 0.36s` 收招冷卻；使用重擊、氣功、奧義、防禦或衝刺會重置連打計數。
+- **輕拳 3 段強制受身脫離**：受擊方在單次連段中累積吃下第 3 下輕拳時，強制觸發「**受身脫離！**」（大幅擊飛 `vx = 480, vy = -250`、賦予 `0.62s` 無敵並彈開攻擊者），且輕拳受擊硬直縮短為 `0.24s`（第 2 下遞減為 `0.20s`）。
+- **5 段連段保護（`MAX_COMBO_HITS = 5`）**：非奧義的連續受擊達 5 段時自動觸發「**連段保護！**」（`vx = 540, vy = -290`、`0.68s` 無敵並彈開進攻方）。
+- **連段傷害遞減與牆角推開**：連段中傷害逐步遞減（一般招式下限 `45%`、奧義下限 `75%`）；當防守方位於舞台邊界（`x <= 125` 或 `x >= W - 125`）時，格擋與受擊皆會反推攻擊方，避免死角卡死。
+- **主動受身反擊（`ACTIVE_ESCAPE_COST = 20` 氣）**：受擊達 2 段以上且氣力 ≥ 20 時，玩家按 `Shift` 或 `S` 可消耗 20 氣立即震開對手並獲得 `0.45s` 無敵（`normal`/`hard` 難度 AI 亦會依機率觸發）。
+- **AI 反應與投射物偵測修復**：修正 `updateAI()` 偵測迎面飛來氣功波的方向符號錯誤（`Math.sign(pr.vx) === -dir`），並在受擊硬直結束時即時重設 `aiTimer = 0.04` 以便立刻防禦或反擊。
 
 ---
 
 ## 3. 開發與部署歷程記錄（Changelog）
 
-### 2026-12-15 — 初版靜態部署與協作文件建置
-- **來源匯入**：自 Google Drive `political_brawl/` 資料夾取得原始 `index.html`（`1,788,412` bytes）與 `README.md`（`549` bytes）。
-- **建立 Repository**：於 GitHub 建立公開 repository [`mayfish22/political-brawl`](https://github.com/mayfish22/political-brawl)（預設分支 `main`）。
-- **靜態化設定與推送**：
-  - 保留原始 `index.html` 內容未變動，新增 `.nojekyll` 避免 Jekyll 處理。
-  - 更新 `README.md` 補充 GitHub Pages 線上遊玩網址與協作記錄連結。
-  - 提交 commit `fb0fbe5`（`Deploy Political Brawl static site`）至 `main` 分支。
-- **GitHub Pages 啟用與驗證**：
-  - 透過 GitHub Pages API 啟用 `main` 分支根目錄（`/`）部署，強制啟用 HTTPS。
-  - GitHub Actions `pages-build-deployment`（Run ID `49482572456`）建置結果為 `success`，Pages 狀態為 `built`。
-  - 實測 `https://mayfish22.github.io/political-brawl/` 回傳 `HTTP/2 200`，檔案長度 `1,788,412` bytes 與來源一致。
-- **協作記錄建立**：撰寫 `DEVLOG.md` 並同步上傳至 Google Drive `political_brawl/` 資料夾與 GitHub repository。
+### 2026-12-15 (v2.0) — 全 10 位標題角色實裝、反輕拳連死修正與 `assets/` 模組化
+- **資源分離重構**：將原本內嵌於 `index.html` 的 Base64 背景與精靈圖檔抽離至 `assets/title-bg.jpg`、`assets/stage-bg.jpg` 與 `assets/sprites/{veg,aura}.png`。
+- **新增 8 位角色精靈表與去背品管**：依標題圖主視覺生成 `rocket`、`saber`、`mega`、`tariff`、`wind`、`shield`、`podium`、`doc` 的 3×4 精靈圖表，透過 Pillow 執行外圍 flood-fill 去背、底部地面陰影移除與腳間縫隙二次清邊、邊緣抗鋸齒除白邊及暗底（`#1e293b`）逐張檢視 QA，統一輸出為 `720×800` RGBA PNG（對齊基準線 `y = 188`）。
+- **UI 與角色擴充**：
+  - 標題畫面升級為 **2×5 全角色選擇格**（即時擷取精靈圖第一格繪製頭像），新增 **電腦對手選擇下拉選單（`#cpu-select`，支援隨機或指定任意 10 位角色）**，並同步更新招式表與連段保護說明彈窗。
+  - 為 10 位角色實作各自的專屬 Canvas 2D 氣功／奧義投射物繪製、粒子形狀與 Web Audio 音效變奏。
+- **戰鬥系統防連死修正與實測**：
+  - 實裝 `MAX_LIGHT_CHAIN = 3`、`MAX_COMBO_HITS = 5`、牆角反推、傷害遞減與主動受身反擊。
+  - 經本地瀏覽器實機測試（`rocket` vs `podium`）：確認 12 張圖檔全數載入、零 JS 錯誤，且對 CPU 連續快按 `J` 14 次無法將其連死，CPU 會成功脫困並發動反擊（`拍桌震撼擊！` / `太離譜了！`）。
+- **部署與文件同步**：更新 `README.md` 與 `DEVLOG.md`，推送至 GitHub `main` 部署 GitHub Pages，並同步更新 Google Drive 的 `DEVLOG.md`。
+
+### 2026-12-15 (v1.0) — 初版靜態部署與協作文件建置
+- **來源匯入與上線**：自 Google Drive `political_brawl/` 匯入原始 `index.html`（`1,788,412` bytes）與 `README.md`，建立公開 repository [`mayfish22/political-brawl`](https://github.com/mayfish22/political-brawl)，啟用 GitHub Pages 並建立初版 `DEVLOG.md`。
 
 ---
 
 ## 4. 協作與維護指南
 
 ### 4.1 本地開發與預覽
+由於 `v2.0` 已將圖檔抽離至 `assets/`，建議使用本地靜態伺服器預覽（避免部分瀏覽器 `file://` CORS 限制）：
 ```bash
 git clone https://github.com/mayfish22/political-brawl.git
 cd political-brawl
-# 方式一：直接用瀏覽器開啟 index.html
-# 方式二：啟動簡易本地靜態伺服器後開啟 http://localhost:8000
 python3 -m http.server 8000
+# 開啟瀏覽器瀏覽 http://localhost:8000
 ```
 
 ### 4.2 建議 Git 協作流程
-1. 由最新 `main` 分支切出開發分支（例如 `git checkout -b feat/new-character`）。
-2. 完成修改後於本地瀏覽器實測桌機鍵盤與觸控按鈕操作、音效與各難度 AI。
+1. 由最新 `main` 分支切出開發分支（例如 `git checkout -b feat/2p-mode`）。
+2. 完成修改後於本地伺服器實測全角色頭像載入、桌機鍵盤與觸控按鈕操作、連段保護與各難度 AI。
 3. 推送分支至 GitHub 並建立 Pull Request（PR）進行審閱。
 4. PR 合併至 `main` 後，GitHub Pages 會自動觸發 `pages-build-deployment` 重新部署線上網頁。
 
 ### 4.3 調整遊戲平衡與擴充角色
-- **角色數值與招式文案**：修改 `ROSTER` 物件內的 `hp`、`speed`、`jumpVel` 與招式名稱。
-- **傷害與氣力消耗**：於 `startAttack()`、`applyHit()` 與 `spawnWaveProjectile()` 調整冷卻時間、耗氣量（預設氣功 30、奧義 100）與基礎傷害。
-- **AI 行為難度**：調整 `DIFF_CONFIG` 的 `react`（反應間隔）、`blockChance`、`aggro`、`specialChance`、`superChance`。
-- **新增角色精靈圖**：精靈表需依 `240×200` 格狀排版（4 列 × 3 欄）：
-  - Row 0：待機／移動（3 格）
-  - Row 1：輕拳／重擊（3 格）
-  - Row 2：氣功／奧義施放（3 格）
-  - Row 3：受擊硬直／K.O. 倒地（3 格）
-  - 完成後於 `ROSTER` 註冊並在 `#screen-title` 角色選單新增對應按鈕。
+- **角色數值與招式文案**：修改 `ROSTER` 物件內的 `hp`、`speed`、`jumpVel`、`reachBonus`、`blockReduction` 與招式名稱。
+- **連段保護參數**：調整常數 `MAX_LIGHT_CHAIN`、`MAX_COMBO_HITS`、`ACTIVE_ESCAPE_COST` 或 `applyHit()` 中的 `invuln` / 擊退速度。
+- **新增角色精靈圖**：準備 `720×800` 透明底 PNG（4 列 × 3 欄，每格 `240×200`，腳底對齊每格 `y = 188`，全部朝右）：
+  - Row 0：待機／移動／挑釁（3 格）
+  - Row 1：輕拳／重擊預備／重擊爆發（3 格）
+  - Row 2：集氣／發射／全威力氣功（3 格）
+  - Row 3：受擊硬直／浮空擊飛／倒地 K.O.（3 格）
+  - 放入 `assets/sprites/<id>.png`、於隱藏預載區塊新增 `<img>` 標籤，並在 `ROSTER` 與 `ROSTER_ORDER` 註冊即可自動生成選單按鈕與招式表。
 
 ### 4.4 同步更新提醒
-- 每次完成功能開發、數值平衡或部署調整後，請於本檔 **第 3 節 Changelog** 補上日期、異動摘要與對應 commit，並將更新後的 `DEVLOG.md` 同步上傳至 Google Drive `political_brawl/` 資料夾。
+- 每次完成功能開發、數值平衡或部署調整後，請於本檔 **第 3 節 Changelog** 補上日期、異動摘要與對應 commit，並使用 `gdrive mutate update`（或手動上傳覆寫）將最新版 `DEVLOG.md` 同步至 Google Drive `political_brawl/` 資料夾。
 - **Google Drive 共用權限提醒**：`political_brawl/` 資料夾目前為未開啟公開分享狀態（`Shared: false`），開始與其他人協作前，請先於 Google Drive 設定資料夾共用對象與權限。
 
 ---
 
 ## 5. 後續可優化方向（Backlog）
 
-- [ ] **資源檔案模組化**：將內嵌於 `index.html` 的 4 組 Base64 Data URI 圖片抽離至 `assets/` 目錄（搭配 CSS/JS 拆檔），減少單檔行數與 Git diff 負擔，提升多人協作維護效率。
-- [ ] **Tailwind CSS 離線化／靜態編譯**：目前透過 runtime CDN（`cdn.tailwindcss.com/3.4.17`）即時編譯樣式，若需支援離線遊玩或加快首屏載入，可改用建置工具輸出精簡靜態 CSS。
+- [x] **資源檔案模組化**：已將內嵌 Base64 圖片抽離至 `assets/` 與 `assets/sprites/`（v2.0 完成）。
+- [x] **新增更多政壇主題角色**：已將標題畫面全 10 位角色實裝為可玩角色（v2.0 完成）。
+- [ ] **JS / CSS 模組拆檔與 Tailwind 靜態編譯**：進一步將 `index.html` 內的引擎腳本拆分為 `js/` 模組，並編譯靜態 Tailwind CSS 以支援完全離線遊玩與加速載入。
 - [ ] **遊戲功能擴充**：
   - 加入本地 2P 雙人對戰模式（鍵盤分區或雙手把支援）。
-  - 新增更多政壇主題角色、特色關卡場景與動態背景音樂（BGM）。
-  - 擴充對戰統計、連勝紀錄或音效音量細部調整面板。
+  - 新增更多特色對戰場地（例如議場、辯論台）、背景音樂（BGM）與音效音量細部調整。
