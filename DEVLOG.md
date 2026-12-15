@@ -6,14 +6,14 @@
 
 ## 1. 專案總覽
 
-- **專案名稱**：政壇大亂鬥：六合夜市 3D × 投開票所對決 (`1P VS PC`) — Web Arcade Edition **v3.0.0**
+- **專案名稱**：政壇大亂鬥：六合夜市 × 立法院 3D 雙人闖關 (`1P VS PC / 連勝 / 2P`) — Web Arcade Edition **v3.2.0**
 - **線上遊玩網址（GitHub Pages）**：https://mayfish22.github.io/political-brawl/
 - **GitHub Repository**：https://github.com/mayfish22/political-brawl
 - **Google Drive 協作資料夾**：https://drive.google.com/drive/folders/1bsG8FlrLOy3SxLtaaN3coNtnMG754mx1
   - Drive 資料夾 ID：`1bsG8FlrLOy3SxLtaaN3coNtnMG754mx1`
 - **Google Drive 圖檔資源資料夾（`assets/`）**：https://drive.google.com/drive/folders/1XTqHCVr-JPQfGNMk-KA4dRPmLxyGm9o1
   - 內含 2 張場景圖（`title-bg.jpg`、`stage-bg.jpg`）及 `sprites/` 子資料夾（https://drive.google.com/drive/folders/1kzJUpw2HNdXdSV359iRA-C4tLrlNKRnd ，含全部 10 位角色精靈圖表）
-- **目前狀態**：v3.0.0 已發佈上線（2026-12-15，2D 人物 × 3D 六合夜市、場景物件互動、四大破壞系統、全 10 位角色、反無限連段保護、常駐版號）
+- **目前狀態**：v3.2.0 已發佈上線（2026-12-15，一屏同框 RWD、簡單難度重調、5 關連勝闖關、1P/2P 同鍵盤、六合夜市／立法院雙 3D 可站立高台、完美彈反、空中重砸與拋物線／遁地遠程氣功）
 
 ---
 
@@ -22,7 +22,7 @@
 ### 2.1 檔案清單
 | 檔案 / 目錄 | 說明 |
 | --- | --- |
-| `index.html` | 遊戲主頁面外殼（雙畫布 `#gl-canvas` + `#game-canvas`、3D/2D 舞台切換、觸控按鍵列與 ES Module 入口） |
+| `index.html` | 零捲動自適應主頁面外殼（雙畫布 `#gl-canvas` + `#game-canvas`、3 種模式、3 座舞台切換與可收合觸控按鍵列） |
 | `js/` | 模組化引擎與 3D 資源：`game.js`、`scene3d.js`、`clothDamage.js`、`roster.js`、`sfx.js`、`vendor/three.module.min.js`（Three.js r170） |
 | `assets/title-bg.jpg` | 標題畫面背景（`1280×720` JPEG） |
 | `assets/stage-bg.jpg` | 投開票所對戰場景背景（`1280×720` JPEG） |
@@ -128,9 +128,8 @@ python3 -m http.server 8000
 - [x] **資源檔案模組化**：已將內嵌 Base64 圖片抽離至 `assets/` 與 `assets/sprites/`（v2.0 完成）。
 - [x] **新增更多政壇主題角色**：已將標題畫面全 10 位角色實裝為可玩角色（v2.0 完成）。
 - [x] **JS 模組拆檔**（v3.0.0 已完成拆分為 `js/roster.js`、`js/sfx.js`、`js/clothDamage.js`、`js/scene3d.js`、`js/game.js`；後續可再補 Tailwind 靜態編譯實現 100% 離線 CSS）。
-- [ ] **遊戲功能擴充**：
-  - 加入本地 2P 雙人對戰模式（鍵盤分區或雙手把支援）。
-  - 新增更多 3D 對戰場地（立法院議場 3D、總統府凱道 3D）、背景音樂（BGM）與音效音量細部調整。
+- [x] **本地 2P 同鍵盤雙人對戰與第二座 3D 舞台**（v3.2.0 已實裝《立法院議場 3D》、同鍵盤 1P/2P 分割熱鍵與 5 關連勝闖關模式）。
+- [ ] **後續擴充項目**：雙手把（Gamepad API）支援、第 3 座 3D 場地（總統府凱道 3D）、背景音樂（BGM）與音效音量細部調整。
 
 ---
 
@@ -161,9 +160,46 @@ python3 -m http.server 8000
 
 ### 6.3 實機瀏覽器驗證結果（v3.0.0）
 - 測試流程：Playwright 啟動實機載入 `http://127.0.0.1:8765/`（`蔬果大師` VS `質詢戰神`，預設 `🏮 六合夜市 (3D)` 簡單難度）。
-- 檢查成果：
-  - 主文件 HTTP `200 OK`、Console Errors / Page Errors 均為 **0**，版本徽章 `v3.0.0`、全 10 位角色頭像及 `[E]` 按鈕顯示正常。
-  - `#gl-canvas`（WebGL 3D 場景）正常疊加在 `#game-canvas` 下方，六合夜市霓虹牌樓、攤販、紅燈籠、地面與 2D 角色互動畫面清晰流暢。
-  - 實測確認 `[E]` 拾取／消費物件、`鄭老牌木瓜牛奶 攤位全毀！`／`炭烤胡椒餅 攤位全毀！`（場景破壞＋掉落夜市美食）、`路面龜裂！`／`地形崩塌！`（地形破壞）、雙角色「服裝完好 → 衣衫微破 → 服裝大破 → 襤褸覺醒 ATK+12%」（人物破衣）以及 `★奧義就緒 [U]`／多段連擊皆正確觸發。
-- 線上發佈驗證：已同步更新至 GitHub Pages（https://mayfish22.github.io/political-brawl/）與 Google Drive 協作記錄。
+- 檢查成果：主文件 HTTP `200 OK`、Console Errors / Page Errors 均為 **0**，確認 3D 場景、道具撿取／掉落、四大破壞與角色破衣全數正常運作。
+
+---
+
+## 7. v3.2.0 重大升級記錄（2026-12-15）：一屏同框 × 難度重調 × 連勝闖關 × 雙人同鍵盤 × 3D 高台 × 拋物／遁地彈道
+
+針對外部實測回饋與大亂鬥玩法許願，整併完成 v3.1 + v3.2 升級項目：
+
+### 7.1 版面自適應與新手難度重平衡（對應體驗痛點 #1、#2）
+1. **一屏同框零捲動 RWD（`index.html`）**：
+   - `.stage-wrap` 採用 `min(100%, 1160px, calc((100dvh - var(--chrome-h, 114px)) * 16 / 9))` 配合 `body { height: 100dvh; overflow: hidden; }`，確保頂部功能列、完整 `16:9` 畫布與底部觸控列於桌機／筆電視窗（實測 `1280×712`）**同框不捲動**。
+   - 頂部新增「`按鍵：開 / 關`」（`#btn-toggle-pad`），純鍵盤玩家可收合底部操作列進一步放大對戰視野。
+2. **簡單難度重平衡（`js/roster.js` / `js/game.js`）**：
+   - `easy` 難度：`dmgMult: 0.55`、`spMult: 0.60`、`moveScale: 0.68`、`react: 0.72s`、`aggro: 0.24`、新增攻擊後主動留白 `postAttackPause: 0.55s` 與遠距觀望機率 `idleSpacingChance: 0.45`，避免新手首場被貼臉瞬秒。
+
+### 7.2 玩法深度與重玩誘因（對應體驗痛點 #3）
+1. **🏆 5 關連勝闖關模式（`arcade`）**：
+   - 隨機配對 5 位對手，難度由 `easy → easy → normal → normal → hard` 遞增；過關回復 **35% HP** 並修復一階服裝。
+   - 全破 5 關後解鎖角色專屬 **👑 通關皇冠** 標記（`localStorage` key：`political_brawl_record_v2`，同步紀錄最高連勝、最大連段、擊毀攤販數與瓦斯爆破數，並相容遷移舊版戰績）。
+2. **👥 本地雙人同鍵盤對戰（`vs_2p`）**：
+   - 1P 使用 `WASD + F/G/H/T/E + 左Shift/Q`，2P 使用 `方向鍵 + J/K/L/U/O + 右Shift/0`。
+3. **進階戰鬥手感（`js/sfx.js` / `js/game.js`）**：
+   - **完美彈反（Just Guard）**：受擊前 `0.17s` 內按防禦鍵觸發閃金彈反（零傷害、`+16` 氣、近戰震退對手、非奧義遠程彈道直接反彈）。
+   - **空中重砸（Air Slam）**：跳躍中按重擊高速下壓，落地觸發震波與高台／地面破壞。
+
+### 7.3 任天堂大亂鬥風 3D 可站立高台、第二座 3D 舞台與客製遠程彈道
+1. **雙 3D 舞台切換（`js/scene3d.js` `setTheme()`）**：
+   - **《六合夜市 3D》（`liuhe3d`）**＋新增 **《立法院議場 3D》（`legislature3d`）**（木質議場牆面、即時表決看板、10 盞吊燈、紅地毯可破壞地板）。
+   - 兩座 3D 舞台的 5 座建築（攤販屋頂／質詢台／中央 `立院主席台`）均具備平滑頂面與發光前緣，採三層錯落高度（`worldY = 2.15 / 2.65 / 3.55`），可透過**二段跳**站上高台搶奪高處道具、`S+W`（或連按兩下 `S`）下穿高台；建物遭擊毀全塌後該高台隨即失效、上方角色與道具墜落。
+   - 追蹤攝影機隨玩家登上高台平滑抬升視角；修正換場／重開時 `f3dP1.tex.image` / `f3dCpu.tex.image` 與新 `FighterSpriteRenderer` 畫布重綁問題。
+2. **依角色外型設計的 3 種遠程彈道（`ROSTER.*.projPattern`）**：
+   - **直線氣功**：粉紅光劍姬、大聲公女俠、氣功戰神、翠風武者
+   - **拋物線爆破／彈跳**：火箭胖帥（高拋爆破 Splash）、蔬果大師（彈跳發大財）、戰術護盾俠（彈跳六角盾）、阿北記錄師（高拋 SOP 飛頁）
+   - **遁地追蹤破土**：金髮大亨（遁地黃金關稅噴發）、質詢戰神（遁地咆哮「太離譜了！」）— 先於地表鑽地追蹤、顯示 `!地面異動` 警示圈後破土上衝擊飛。
+
+### 7.4 實機瀏覽器驗證結果（v3.2.0）
+- 語法檢查：`node --check` 通過全部 5 支 ES Module（`roster.js`、`sfx.js`、`clothDamage.js`、`scene3d.js`、`game.js`）。
+- 實機 Playwright 測試（`http://127.0.0.1:8765/`，`1280×712`）：
+  - 全頁零捲動同框（header、stage、`#btn-start`、`#controls-bar` 均在 `712px` 內完整顯示），`#btn-toggle-pad` 切換正常，Console Errors 為 **0**。
+  - 驗證 Match 1（`liuhe3d` 簡單模式，`蔬果大師` 二段跳＋高拋彈跳氣功與攤販／路面受損）→ 回主選單 → Match 2（`legislature3d` 雙人模式，`金髮大亨` VS `火箭胖帥`），確認換場後雙角色貼圖精準更新，1P 遁地關稅波、2P 高拋飛彈與中央主席台 3D 場景互動流暢無誤。
+- 線上發佈驗證：已推送 GitHub Pages（https://mayfish22.github.io/political-brawl/）並同步更新本機與 Google Drive 協作記錄。
+
 

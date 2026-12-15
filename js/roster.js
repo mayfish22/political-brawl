@@ -2,7 +2,7 @@
 // Constants, Stages, 10-Fighter Roster, AI Config & Night Market Props
 // ============================================================================
 
-export const APP_VERSION = 'v3.0.0';
+export const APP_VERSION = 'v3.2.0';
 export const BUILD_DATE = '2026-12-15';
 
 export const W = 1280;
@@ -16,20 +16,36 @@ export const MAX_LIGHT_CHAIN = 3;
 export const MAX_COMBO_HITS = 5;
 export const ACTIVE_ESCAPE_COST = 20;
 
+export const GAME_MODES = {
+  vs_cpu: { id: 'vs_cpu', label: '1P VS PC', desc: '自選角色與對手單場對決' },
+  arcade: { id: 'arcade', label: '🏆 連勝闖關', desc: '5 關車輪戰，過關回血 35%、通關奪皇冠' },
+  vs_2p: { id: 'vs_2p', label: '👥 雙人對戰', desc: '同鍵盤 1P VS 2P 現場決鬥' }
+};
+
 export const STAGES = {
   liuhe3d: {
     id: 'liuhe3d',
     name: '🏮 六合夜市 (3D)',
     shortName: '六合夜市 3D',
-    desc: '3D 實景夜市・可拾取物件・場景／地形／物件／服裝破壞全開！',
-    is3d: true
+    desc: '3D 實景夜市・可跳上攤位屋頂對戰・四大破壞全開！',
+    is3d: true,
+    hasPlatforms: true
+  },
+  legislature3d: {
+    id: 'legislature3d',
+    name: '🏛️ 立法院議場 (3D)',
+    shortName: '立法院 3D',
+    desc: '3D 議場實景・可登上主席台與質詢台・議場全面破壞！',
+    is3d: true,
+    hasPlatforms: true
   },
   polling2d: {
     id: 'polling2d',
-    name: '🗳️ 投開票所 (經典2D)',
+    name: '🗳️ 投開票所 (2D)',
     shortName: '投開票所 2D',
-    desc: '經典 2D 投開票所場地（支援道具拾取與人物服裝破壞）',
-    is3d: false
+    desc: '經典 2D 平面對決（支援道具拾取與人物服裝破壞）',
+    is3d: false,
+    hasPlatforms: false
   }
 };
 
@@ -57,10 +73,16 @@ export const ROSTER = {
     heavyReach: 172,
     projSpeed: 540,
     projRadiusBonus: 12,
+    projPattern: 'parabolic',
+    projInitVy: -430,
+    projGravity: 880,
+    projBounces: 0,
+    projSplash: 115,
+    projLabel: '高拋爆破',
     heavyName: '火箭重砸！',
     specialName: '紅白飛彈！',
     superName: '奧義・洲際煙火彈！',
-    desc: '重裝飛彈推進砸擊，發射高爆紅白火箭彈與大範圍煙火奧義！',
+    desc: '重裝飛彈推進砸擊，發射高拋爆破紅白火箭彈與大範圍煙火奧義！',
     projColor: '#ef4444',
     projGlow: '#fca5a5',
     projStyle: 'rocket',
@@ -83,6 +105,8 @@ export const ROSTER = {
     heavyJump: 0,
     heavyDmg: 114,
     projSpeed: 710,
+    projPattern: 'straight',
+    projLabel: '直線斬波',
     heavyName: '粉紅光劍斬！',
     specialName: '愛心光劍波！',
     superName: '奧義・原力粉紅星爆！',
@@ -108,6 +132,8 @@ export const ROSTER = {
     heavyJump: 0,
     heavyDmg: 116,
     projSpeed: 720,
+    projPattern: 'straight',
+    projLabel: '直線音浪',
     heavyName: '擴音震爆擊！',
     specialName: '分貝音浪波！',
     superName: '奧義・超音速全場吶喊！',
@@ -133,10 +159,15 @@ export const ROSTER = {
     heavyJump: 0,
     heavyDmg: 120,
     projSpeed: 580,
+    projPattern: 'parabolic',
+    projInitVy: -500,
+    projGravity: 1020,
+    projBounces: 1,
+    projLabel: '彈跳拋物',
     heavyName: '高麗菜重擊！',
     specialName: '發大財氣功！',
     superName: '奧義・台灣發大財！',
-    desc: '高麗菜重擊 + 發大財氣功，近中距離爆發力強！',
+    desc: '高麗菜重擊 + 拋物線彈跳發大財氣功，近中距離爆發力強！',
     projColor: '#f59e0b',
     projGlow: '#fde047',
     projStyle: 'fortune',
@@ -158,10 +189,12 @@ export const ROSTER = {
     heavyJump: 0,
     heavyDmg: 124,
     projSpeed: 600,
+    projPattern: 'burrow',
+    projLabel: '遁地噴發',
     heavyName: '關稅重磅鎚！',
     specialName: '黃金關稅波！',
     superName: '奧義・超級加徵大衝擊！',
-    desc: '黃金鐵鎚重砸與關稅衝擊波，單發重擊威力驚人！',
+    desc: '黃金鐵鎚重砸配「遁地關稅噴發波」，先鑽地追蹤再破土爆擊！',
     projColor: '#eab308',
     projGlow: '#fde047',
     projStyle: 'tariff',
@@ -183,6 +216,8 @@ export const ROSTER = {
     heavyJump: -340,
     heavyDmg: 118,
     projSpeed: 680,
+    projPattern: 'straight',
+    projLabel: '直線氣功',
     heavyName: '雙氣升龍拳！',
     specialName: '雙極氣功波！',
     superName: '奧義・雙極大氣功！',
@@ -208,6 +243,8 @@ export const ROSTER = {
     heavyJump: -310,
     heavyDmg: 116,
     projSpeed: 730,
+    projPattern: 'straight',
+    projLabel: '直線旋風',
     heavyName: '疾風破空掌！',
     specialName: '旋風氣刃！',
     superName: '奧義・狂嵐龍捲破！',
@@ -234,10 +271,15 @@ export const ROSTER = {
     heavyJump: 0,
     heavyDmg: 120,
     projSpeed: 640,
+    projPattern: 'parabolic',
+    projInitVy: -350,
+    projGravity: 760,
+    projBounces: 1,
+    projLabel: '彈跳飛盤',
     heavyName: '戰術光盾撞！',
     specialName: '六角光盾飛盤！',
     superName: '奧義・全息堡壘爆破！',
-    desc: '最高血量與 85% 全息強化格擋，穩健盾擊反打專家！',
+    desc: '最高血量與 85% 全息格擋，拋擲彈跳六角光盾飛盤反打對手！',
     projColor: '#06b6d4',
     projGlow: '#67e8f9',
     projStyle: 'shield',
@@ -259,10 +301,12 @@ export const ROSTER = {
     heavyJump: 0,
     heavyDmg: 122,
     projSpeed: 650,
+    projPattern: 'burrow',
+    projLabel: '遁地咆哮',
     heavyName: '拍桌震撼擊！',
     specialName: '太離譜了！',
     superName: '奧義・全場質詢大咆哮！',
-    desc: '招牌拍講台重砸配「太離譜了！」咆哮波，壓迫力十足！',
+    desc: '招牌拍講台重砸配「遁地咆哮衝擊波」，從腳底突襲震飛對手！',
     projColor: '#8b5cf6',
     projGlow: '#fde047',
     projStyle: 'speech',
@@ -284,10 +328,15 @@ export const ROSTER = {
     heavyJump: 0,
     heavyDmg: 116,
     projSpeed: 670,
+    projPattern: 'parabolic',
+    projInitVy: -440,
+    projGravity: 880,
+    projBounces: 0,
+    projLabel: '高拋飛頁',
     heavyName: 'SOP 鐵板砸！',
     specialName: '飛頁筆記彈！',
     superName: '奧義・終極 SOP 龍捲！',
-    desc: '沉穩節奏搭配筆記鐵板猛擊與高速飛頁 SOP 連射！',
+    desc: '沉穩節奏搭配筆記鐵板猛擊與高拋弧線 SOP 飛頁連投！',
     projColor: '#64748b',
     projGlow: '#bae6fd',
     projStyle: 'sop',
@@ -296,9 +345,54 @@ export const ROSTER = {
 };
 
 export const DIFF_CONFIG = {
-  easy:   { label: '簡單', react: 0.40, blockChance: 0.18, aggro: 0.46, specialChance: 0.25, superChance: 0.35, escapeChance: 0.0,  propChance: 0.35, desc: '節奏輕鬆，適合熟悉連段與招式' },
-  normal: { label: '普通', react: 0.23, blockChance: 0.40, aggro: 0.68, specialChance: 0.46, superChance: 0.70, escapeChance: 0.35, propChance: 0.62, desc: '攻守均衡、會拾取夜市物件與防禦反擊' },
-  hard:   { label: '困難', react: 0.12, blockChance: 0.64, aggro: 0.88, specialChance: 0.68, superChance: 0.92, escapeChance: 0.65, propChance: 0.88, desc: '反應敏銳、積極搶道具、受身與爆發奧義' }
+  easy: {
+    label: '簡單',
+    dmgMult: 0.55,
+    spMult: 0.60,
+    moveScale: 0.68,
+    react: 0.72,
+    postAttackPause: 0.55,
+    blockChance: 0.12,
+    aggro: 0.24,
+    specialChance: 0.16,
+    superChance: 0.15,
+    escapeChance: 0.0,
+    propChance: 0.15,
+    idleSpacingChance: 0.45,
+    desc: '傷害減半、留白多，適合新手輕鬆練招'
+  },
+  normal: {
+    label: '普通',
+    dmgMult: 0.90,
+    spMult: 0.95,
+    moveScale: 0.88,
+    react: 0.26,
+    postAttackPause: 0.18,
+    blockChance: 0.38,
+    aggro: 0.62,
+    specialChance: 0.44,
+    superChance: 0.65,
+    escapeChance: 0.30,
+    propChance: 0.55,
+    idleSpacingChance: 0.15,
+    desc: '攻守均衡、會跳上高台搶道具與防禦反擊'
+  },
+  hard: {
+    label: '困難',
+    dmgMult: 1.05,
+    spMult: 1.10,
+    moveScale: 0.98,
+    react: 0.12,
+    postAttackPause: 0.0,
+    blockChance: 0.64,
+    aggro: 0.88,
+    specialChance: 0.68,
+    superChance: 0.92,
+    escapeChance: 0.65,
+    propChance: 0.88,
+    idleSpacingChance: 0.0,
+    desc: '全速壓制、積極搶高台與道具、受身爆發奧義'
+  }
 };
 
 export const CLOTH_TIER_LABELS = [

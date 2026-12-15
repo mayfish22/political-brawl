@@ -1,13 +1,14 @@
 // ============================================================================
-// Political Brawl v3.0.0 — Main Game Loop, 2D/3D Integration,
-// Interactive Scene Props, All 4 Destruction Systems & Anti-Infinite Combat
+// Political Brawl v3.2.0 — Main Loop, Modes (VS CPU / Arcade / 2P),
+// Smash 3D Standable Platforms, Just Guard, Air Slam, Parabolic/Burrow Shots,
+// Interactive Scene Props, All 4 Destruction Systems & Balanced AI
 // ============================================================================
 
 import {
   APP_VERSION, BUILD_DATE,
   W, H, GROUND_Y, GRAVITY, CELL_W, CELL_H,
   MAX_LIGHT_CHAIN, MAX_COMBO_HITS, ACTIVE_ESCAPE_COST,
-  STAGES, ROSTER_ORDER, ROSTER, DIFF_CONFIG, CLOTH_TIER_LABELS, PROP_DEFS
+  GAME_MODES, STAGES, ROSTER_ORDER, ROSTER, DIFF_CONFIG, CLOTH_TIER_LABELS, PROP_DEFS
 } from './roster.js';
 import { SFX } from './sfx.js';
 import { FighterSpriteRenderer } from './clothDamage.js';
@@ -35,6 +36,7 @@ import { createScene3D } from './scene3d.js';
   }
 
   const ui = {
+    modeHeaderBadge: document.getElementById('mode-header-badge'),
     screenTitle: document.getElementById('screen-title'),
     screenPause: document.getElementById('screen-pause'),
     screenResult: document.getElementById('screen-result'),
@@ -42,54 +44,121 @@ import { createScene3D } from './scene3d.js';
     btnPause: document.getElementById('btn-pause'),
     btnHome: document.getElementById('btn-home'),
     btnMute: document.getElementById('btn-mute'),
+    btnTogglePad: document.getElementById('btn-toggle-pad'),
+    controlsBar: document.getElementById('controls-bar'),
     recordBadge: document.getElementById('record-badge'),
     charGrid: document.getElementById('char-grid'),
     charStatsBadge: document.getElementById('char-stats-badge'),
     charDesc: document.getElementById('char-desc'),
     cpuSelect: document.getElementById('cpu-select'),
+    opponentLabel: document.getElementById('opponent-label'),
+    diffCard: document.getElementById('diff-card'),
+    roundsCard: document.getElementById('rounds-card'),
+    modeDesc: document.getElementById('mode-desc'),
     stageDesc: document.getElementById('stage-desc'),
     diffDesc: document.getElementById('diff-desc'),
+    p2Hint: document.getElementById('p2-controls-hint'),
     helpRosterList: document.getElementById('help-roster-list'),
     resultBadge: document.getElementById('result-badge'),
     resultTitle: document.getElementById('result-title'),
     resultSub: document.getElementById('result-sub'),
     statCombo: document.getElementById('stat-combo'),
     statDmg: document.getElementById('stat-dmg'),
-    statSpecial: document.getElementById('stat-special')
+    statSpecial: document.getElementById('stat-special'),
+    btnRematch: document.getElementById('btn-rematch')
   };
 
+  let selectedMode = 'vs_cpu'; // 'vs_cpu' | 'arcade' | 'vs_2p'
   let selectedChar = 'veg';
   let selectedCpu = 'random';
   let activeCpuId = 'aura';
   let selectedStage = 'liuhe3d';
   let selectedDiff = 'normal';
   let roundsToWin = 2;
-  let record = { wins: 0, losses: 0 };
   let nextPropId = 1;
   let nextProjId = 1;
 
+  // Arcade 5-Stage Gauntlet State
+  let arcadeStage = 1;
+  let arcadeQueue = [];
+  let arcadeCarryHpPct = 1.0;
+  let arcadeCarryClothTier = 0;
+  const ARCADE_DIFFS = ['easy', 'easy', 'normal', 'normal', 'hard'];
+
+  let record = {
+    wins: 0,
+    losses: 0,
+    bestStreak: 0,
+    currentStreak: 0,
+    maxCombo: 0,
+    stallsBroken: 0,
+    gasBlasts: 0,
+    clearedChars: []
+  };
+
   try {
-    const saved = localStorage.getItem('political_brawl_record');
-    if (saved) record = JSON.parse(saved);
+    const savedV2 = localStorage.getItem('political_brawl_record_v2');
+    if (savedV2) {
+      record = { ...record, ...JSON.parse(savedV2) };
+      if (!Array.isArray(record.clearedChars)) record.clearedChars = [];
+    } else {
+      const legacy = localStorage.getItem('political_brawl_record');
+      if (legacy) {
+        const parsed = JSON.parse(legacy);
+        record.wins = parsed.wins || 0;
+        record.losses = parsed.losses || 0;
+      }
+    }
   } catch (_) {}
 
   function saveRecord() {
-    try { localStorage.setItem('political_brawl_record', JSON.stringify(record)); } catch (_) {}
-    ui.recordBadge.textContent = `戰績：${record.wins} 勝 ${record.losses} 敗`;
+    try { localStorage.setItem('political_brawl_record_v2', JSON.stringify(record)); } catch (_) {}
+    if (ui.recordBadge) {
+      ui.recordBadge.textContent = `戰績 ${record.wins}勝 ${record.losses}敗｜連勝最高 ${record.bestStreak}｜👑 ${record.clearedChars.length}/10`;
+    }
+  }
+
+  function is2PMode() {
+    return selectedMode === 'vs_2p';
+  }
+
+  function isArcadeMode() {
+    return selectedMode === 'arcade';
+  }
+
+  function activeDiff() {
+    if (isArcadeMode()) {
+      return ARCADE_DIFFS[Math.max(0, Math.min(4, arcadeStage - 1))];
+    }
+    return selectedDiff;
   }
 
   function isUsing3D() {
-    return selectedStage === 'liuhe3d' && !!scene3d;
+    return !!(STAGES[selectedStage] && STAGES[selectedStage].is3d && scene3d);
   }
 
-  // Input state
-  const keys = {
-    left: false, right: false, up: false, down: false,
-    light: false, heavy: false, special: false, super: false, dash: false, useProp: false
-  };
-  const keyPressed = {
-    up: false, down: false, light: false, heavy: false, special: false, super: false, dash: false, useProp: false
-  };
+  function getActivePlatforms() {
+    if (!isUsing3D() || !STAGES[selectedStage]?.hasPlatforms) return [];
+    return scene3d.getPlatforms().filter(p => p.active);
+  }
+
+  // Dual Input Buffers (1P + Local 2P)
+  function createKeyState() {
+    return {
+      left: false, right: false, up: false, down: false,
+      light: false, heavy: false, special: false, super: false, dash: false, useProp: false
+    };
+  }
+  function createPressedState() {
+    return {
+      up: false, down: false, light: false, heavy: false, special: false, super: false, dash: false, useProp: false
+    };
+  }
+
+  const keys1 = createKeyState();
+  const keyPressed1 = createPressedState();
+  const keys2 = createKeyState();
+  const keyPressed2 = createPressedState();
 
   // Ambient floating ballots (for 2D classic stage)
   const ballots = Array.from({ length: 8 }, (_, i) => ({
@@ -102,7 +171,6 @@ import { createScene3D } from './scene3d.js';
     scale: 0.7 + Math.random() * 0.45
   }));
 
-  // Game Runtime State
   const game = {
     mode: 'title', // 'title' | 'intro' | 'fighting' | 'round_end' | 'match_over'
     paused: false,
@@ -131,30 +199,31 @@ import { createScene3D } from './scene3d.js';
   };
 
   // =========================================================================
-  // 2. FIGHTER FACTORY & DESTRUCTION HELPERS
+  // 2. FIGHTER FACTORY, PLATFORMS & DESTRUCTION HELPERS
   // =========================================================================
   function createFighter(specId, isPlayer, x) {
     const spec = ROSTER[specId] || ROSTER.veg;
     const sheet = document.getElementById(spec.sheetId);
     return {
       spec,
-      isPlayer,
       sheet,
       spriteRenderer: new FighterSpriteRenderer(),
+      isPlayer,
       x,
       y: GROUND_Y,
       vx: 0,
       vy: 0,
       facing: isPlayer ? 1 : -1,
+      _worldZ: isPlayer ? 0.14 : 0.04,
       hp: spec.hp,
       maxHp: spec.hp,
       displayHp: spec.hp,
       sp: 35,
       maxSp: 100,
       clothHp: 100,
-      clothTier: 0, // 0: intact, 1: light tear, 2: heavy tear, 3: tattered +12% ATK
+      clothTier: 0,
       atkBuffTimer: 0,
-      heldProp: null, // { kind, uses, hp, maxHp }
+      heldProp: null,
       wins: 0,
       state: 'idle',
       stateTime: 0,
@@ -172,11 +241,35 @@ import { createScene3D } from './scene3d.js';
       cpuEscapeChecked: false,
       comboCount: 0,
       comboTimer: 0,
+      jumpsUsed: 0,
+      maxJumps: 2,
+      onPlatform: null,
+      dropThroughTimer: 0,
+      downTapTimer: 0,
+      blockStartTimer: 0,
+      isAirSlam: false,
+      postAttackPause: 0,
       afterimages: []
     };
   }
 
+  function isGrounded(f) {
+    return f.y >= GROUND_Y - 2 || !!f.onPlatform;
+  }
+
+  function dropFromPlatform(f) {
+    if (!f.onPlatform) return;
+    f.dropThroughTimer = 0.24;
+    f.onPlatform = null;
+    f.y += 6;
+    f.vy = 140;
+    f.state = 'jump';
+  }
+
   function resolveCpuId() {
+    if (isArcadeMode()) {
+      return arcadeQueue[Math.max(0, Math.min(arcadeQueue.length - 1, arcadeStage - 1))] || 'podium';
+    }
     if (selectedCpu !== 'random' && ROSTER[selectedCpu]) {
       return selectedCpu;
     }
@@ -184,7 +277,7 @@ import { createScene3D } from './scene3d.js';
     return pool[Math.floor(Math.random() * pool.length)];
   }
 
-  function spawnProp(kind, x, y = GROUND_Y) {
+  function spawnProp(kind, x, y = GROUND_Y, onPlatform = null) {
     const def = PROP_DEFS[kind];
     if (!def) return null;
     const pr = {
@@ -199,6 +292,8 @@ import { createScene3D } from './scene3d.js';
       uses: def.uses || 1,
       state: 'ground',
       owner: null,
+      onPlatform,
+      worldZ: onPlatform ? onPlatform.worldZ : 0.2,
       rot: 0,
       hitOnce: false
     };
@@ -215,6 +310,12 @@ import { createScene3D } from './scene3d.js';
     game.p1.wins = p1Wins;
     game.cpu.wins = cpuWins;
 
+    if (isArcadeMode() && arcadeStage > 1 && game.round === 1) {
+      game.p1.hp = Math.max(Math.round(game.p1.maxHp * 0.35), Math.round(game.p1.maxHp * arcadeCarryHpPct));
+      game.p1.displayHp = game.p1.hp;
+      game.p1.clothTier = Math.max(0, Math.min(3, arcadeCarryClothTier));
+    }
+
     game.props = [];
     game.projectiles = [];
     game.particles = [];
@@ -227,22 +328,59 @@ import { createScene3D } from './scene3d.js';
     game.cutIn = null;
     game.mode = 'intro';
     game.phaseTimer = 1.6;
-    game.bannerText = `ROUND ${game.round}`;
-    game.bannerSub = `${game.p1.spec.name} VS ${game.cpu.spec.name}`;
 
-    if (scene3d) scene3d.resetDestruction();
+    if (isArcadeMode()) {
+      game.bannerText = `第 ${arcadeStage}/5 關`;
+      game.bannerSub = `${game.p1.spec.name} VS ${game.cpu.spec.name}（${DIFF_CONFIG[activeDiff()].label}）`;
+    } else if (is2PMode()) {
+      game.bannerText = `ROUND ${game.round}`;
+      game.bannerSub = `1P ${game.p1.spec.name} VS 2P ${game.cpu.spec.name}`;
+    } else {
+      game.bannerText = `ROUND ${game.round}`;
+      game.bannerSub = `${game.p1.spec.name} VS ${game.cpu.spec.name}`;
+    }
 
-    // Starter props in the street
+    if (scene3d) {
+      if (isUsing3D()) scene3d.setTheme(selectedStage);
+      scene3d.resetDestruction();
+    }
+
+    // Starter props on road + one high-tier prop on center roof!
     spawnProp('stool', 235);
     spawnProp('papaya', 495);
     spawnProp('gas', 775);
     spawnProp('signshield', 1035);
+    const plats = getActivePlatforms();
+    const midPlat = plats.find(p => p.index === 2);
+    if (midPlat) {
+      spawnProp('wok', 640, midPlat.y, midPlat);
+    }
 
     SFX.bell();
   }
 
+  function buildArcadeQueue() {
+    const pool = ROSTER_ORDER.filter(id => id !== selectedChar);
+    for (let i = pool.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [pool[i], pool[j]] = [pool[j], pool[i]];
+    }
+    return pool.slice(0, 5);
+  }
+
   function startMatch() {
     SFX.click();
+    if (isArcadeMode()) {
+      arcadeStage = 1;
+      arcadeQueue = buildArcadeQueue();
+      arcadeCarryHpPct = 1.0;
+      arcadeCarryClothTier = 0;
+      roundsToWin = 1;
+    }
+    beginCurrentStageMatch();
+  }
+
+  function beginCurrentStageMatch() {
     game.round = 1;
     game.p1 = null;
     game.cpu = null;
@@ -269,6 +407,7 @@ import { createScene3D } from './scene3d.js';
     ui.screenResult.classList.add('hidden');
     ui.btnPause.classList.add('hidden');
     ui.btnHome.classList.add('hidden');
+    saveRecord();
   }
 
   function addPopup(x, y, text, color = '#fde047', size = 28) {
@@ -313,15 +452,17 @@ import { createScene3D } from './scene3d.js';
     const events = scene3d.damageStallsNear(x, radius, amount);
     for (const ev of events) {
       if (ev.collapsed) {
+        record.stallsBroken++;
+        saveRecord();
         SFX.woodSmash();
-        addPopup(ev.gameX, GROUND_Y - 210, `${ev.name} 攤位全毀！`, '#fb923c', 24);
+        addPopup(ev.gameX, GROUND_Y - 210, `${ev.name} 全毀倒塌！`, '#fb923c', 24);
         if (ev.dropProp && game.props.length < 6) {
           const dropped = spawnProp(ev.dropProp, ev.gameX, GROUND_Y - 120);
           if (dropped) dropped.vy = -220;
         }
       } else if (ev.damaged) {
         SFX.woodSmash();
-        addPopup(ev.gameX, GROUND_Y - 190, `${ev.name} 看板傾倒！`, '#fde047', 20);
+        addPopup(ev.gameX, GROUND_Y - 190, `${ev.name} 搖晃受損！`, '#fde047', 20);
       }
     }
   }
@@ -369,6 +510,8 @@ import { createScene3D } from './scene3d.js';
   }
 
   function triggerGasExplosion(x, y, owner) {
+    record.gasBlasts++;
+    saveRecord();
     SFX.explosion();
     game.shake = 22;
     game.hitstop = 0.08;
@@ -386,7 +529,6 @@ import { createScene3D } from './scene3d.js';
     damageTerrainAt(x + 165, 45);
     damageStallsAt(x, 265, def.stallDmg);
 
-    // Damage fighters within blast radius
     for (const target of [game.p1, game.cpu]) {
       if (!target || target.state === 'ko' || target.invuln > 0) continue;
       const dist = Math.hypot(target.x - x, (target.y - 80) - y);
@@ -400,7 +542,6 @@ import { createScene3D } from './scene3d.js';
       }
     }
 
-    // Chain-trigger or destroy nearby ground props
     for (let i = game.props.length - 1; i >= 0; i--) {
       const other = game.props[i];
       if (other.state !== 'ground') continue;
@@ -419,7 +560,6 @@ import { createScene3D } from './scene3d.js';
     if (!f || f.state === 'hit' || f.state === 'ko') return false;
     if (['light', 'heavy', 'special', 'super'].includes(f.state)) return false;
 
-    // 1. If already holding a prop -> throw it forward!
     if (f.heldProp) {
       const held = f.heldProp;
       f.heldProp = null;
@@ -436,6 +576,8 @@ import { createScene3D } from './scene3d.js';
         uses: held.uses,
         state: 'thrown',
         owner: f,
+        onPlatform: null,
+        worldZ: f._worldZ ?? 0.2,
         rot: 0,
         hitOnce: false
       };
@@ -443,13 +585,12 @@ import { createScene3D } from './scene3d.js';
       f.state = 'light';
       f.stateTime = 0;
       f.stateDur = 0.24;
-      f.hitDealt = true; // don't also deal unarmed punch
+      f.hitDealt = true;
       SFX.whoosh();
       addPopup(f.x, f.y - 170, `投擲 ${def.shortName}！`, def.ringColor, 22);
       return true;
     }
 
-    // 2. Otherwise search nearest ground prop within 95px
     let bestIdx = -1;
     let bestDist = 96;
     for (let i = 0; i < game.props.length; i++) {
@@ -474,7 +615,7 @@ import { createScene3D } from './scene3d.js';
       SFX.gulp();
       spawnParticles(f.x, f.y - 80, '#4ade80', 18, 280, 'star');
       const msg = def.buffDur
-        ? `+${def.healHp} HP ・ 攻擊強化！`
+        ? `+${def.healHp} HP ・ ATK+20%`
         : `+${def.healHp} HP ・ 氣力+${def.bonusSp || 0}`;
       addPopup(f.x, f.y - 180, `${def.shortName} ${msg}`, '#4ade80', 24);
       return true;
@@ -493,7 +634,7 @@ import { createScene3D } from './scene3d.js';
   }
 
   // =========================================================================
-  // 3. COMBAT SYSTEM (WITH ANTI-INFINITE PROTECTION)
+  // 3. COMBAT SYSTEM (ANTI-INFINITE + JUST GUARD + AIR SLAM + PROJECTILES)
   // =========================================================================
   function triggerActiveEscape(defender, attacker) {
     defender.sp = Math.max(0, defender.sp - ACTIVE_ESCAPE_COST);
@@ -519,7 +660,7 @@ import { createScene3D } from './scene3d.js';
 
     if (type === 'special') {
       if (f.sp < 30) {
-        if (f.isPlayer) addPopup(f.x, f.y - 165, '氣力不足 (需 30)', '#94a3b8', 20);
+        if (f.isPlayer || is2PMode()) addPopup(f.x, f.y - 165, '氣力不足 (需 30)', '#94a3b8', 20);
         return;
       }
       f.lightSpamCount = 0;
@@ -530,14 +671,18 @@ import { createScene3D } from './scene3d.js';
       f.hitDealt = false;
       f.vx *= 0.2;
       if (f.isPlayer) game.stats.specialsUsed++;
-      SFX.wave(f.spec.projStyle);
+      if (f.spec.projPattern === 'burrow') {
+        SFX.burrow();
+      } else {
+        SFX.wave(f.spec.projStyle);
+      }
       addPopup(f.x, f.y - 175, f.spec.specialName, f.spec.accentLight, 24);
       return;
     }
 
     if (type === 'super') {
       if (f.sp < 100) {
-        if (f.isPlayer) addPopup(f.x, f.y - 165, '奧義需集滿 100 氣！', '#f87171', 20);
+        if (f.isPlayer || is2PMode()) addPopup(f.x, f.y - 165, '奧義需集滿 100 氣！', '#f87171', 20);
         return;
       }
       f.lightSpamCount = 0;
@@ -563,6 +708,7 @@ import { createScene3D } from './scene3d.js';
       f.stateTime = 0;
       f.stateDur = 0.28;
       f.hitDealt = false;
+      f.isAirSlam = false;
       f.vx = f.facing * 95;
       f.lightSpamCount++;
       f.lightSpamTimer = 1.15;
@@ -578,30 +724,66 @@ import { createScene3D } from './scene3d.js';
       f.lightSpamCount = 0;
       f.state = 'heavy';
       f.stateTime = 0;
-      f.stateDur = 0.52;
       f.hitDealt = false;
-      f.vx = f.facing * (f.spec.heavyLunge || 210);
-      if (f.spec.heavyJump && f.y >= GROUND_Y - 2) {
-        f.vy = f.spec.heavyJump;
+
+      if (!isGrounded(f)) {
+        // Air Heavy Dive-Slam
+        f.isAirSlam = true;
+        f.stateDur = 0.65;
+        f.vx = f.facing * 185;
+        f.vy = Math.max(f.vy, 780);
+        SFX.whoosh();
+        addPopup(f.x, f.y - 175, '空中重砸！', '#fb923c', 22);
+      } else {
+        f.isAirSlam = false;
+        f.stateDur = 0.52;
+        f.vx = f.facing * (f.spec.heavyLunge || 210);
+        if (f.spec.heavyJump) {
+          f.vy = f.spec.heavyJump;
+          f.onPlatform = null;
+        }
+        SFX.whoosh();
+        const heldDef = f.heldProp ? PROP_DEFS[f.heldProp.kind] : null;
+        const moveLabel = heldDef && heldDef.type === 'weapon' ? `${heldDef.shortName}重砸！` : f.spec.heavyName;
+        addPopup(f.x, f.y - 170, moveLabel, f.spec.accentLight, 22);
       }
-      SFX.whoosh();
-      const heldDef = f.heldProp ? PROP_DEFS[f.heldProp.kind] : null;
-      const moveLabel = heldDef && heldDef.type === 'weapon' ? `${heldDef.shortName}重砸！` : f.spec.heavyName;
-      addPopup(f.x, f.y - 170, moveLabel, f.spec.accentLight, 22);
     }
   }
 
   function applyHit(attacker, defender, dmg, knockX, knockY, isHeavy, isSuper = false, attackType = 'light', clothDmgOverride = null) {
     if (defender.state === 'ko' || defender.invuln > 0) return;
 
-    // Attack buff from Tier 3 cloth desperation (+12%) & snack buff (+20%)
+    const cfg = DIFF_CONFIG[activeDiff()];
     let atkMult = 1;
     if (attacker && attacker.clothTier >= 3) atkMult *= 1.12;
     if (attacker && attacker.atkBuffTimer > 0) atkMult *= 1.20;
+    if (!is2PMode() && attacker && attacker.isPlayer === false && attackType !== 'explosive') {
+      atkMult *= cfg.dmgMult;
+    }
     const rawDmg = Math.round(dmg * atkMult);
 
     const hasShieldProp = defender.heldProp && defender.heldProp.kind === 'signshield';
-    const isBlocking = defender.state === 'block' && defender.y >= GROUND_Y - 5 && !isSuper;
+    const isBlocking = defender.state === 'block' && isGrounded(defender) && !isSuper;
+
+    // Just Guard (完美彈反): zero damage + SP bonus + close attacker stun!
+    if (isBlocking && defender.blockStartTimer > 0) {
+      defender.blockStartTimer = 0;
+      defender.sp = Math.min(defender.maxSp, defender.sp + 16);
+      defender.invuln = 0.28;
+      SFX.parry();
+      game.hitstop = 0.08;
+      spawnShockwave(defender.x, defender.y - 95, '#fef08a', 175);
+      spawnParticles((attacker ? attacker.x : defender.x), defender.y - 95, '#fef08a', 14, 280, 'star');
+      addPopup(defender.x, defender.y - 185, '完美彈反！+16氣', '#fef08a', 26);
+      if (attacker && attacker.spec && Math.abs(attacker.x - defender.x) < 225 && attacker.state !== 'ko') {
+        attacker.vx = -attacker.facing * 400;
+        attacker.state = 'hit';
+        attacker.stateTime = 0;
+        attacker.stateDur = 0.26;
+      }
+      return;
+    }
+
     let finalDmg = rawDmg;
 
     if (isBlocking) {
@@ -611,7 +793,8 @@ import { createScene3D } from './scene3d.js';
       defender.vx = attacker.facing * knockX * 0.35;
       defender.sp = Math.min(defender.maxSp, defender.sp + 10);
       if (attacker && typeof attacker.sp === 'number') {
-        attacker.sp = Math.min(attacker.maxSp, attacker.sp + 6);
+        const gainMult = (!is2PMode() && attacker.isPlayer === false) ? cfg.spMult : 1.0;
+        attacker.sp = Math.min(attacker.maxSp, attacker.sp + 6 * gainMult);
       }
       if (defender.x <= 125 || defender.x >= W - 125) {
         if (attacker) attacker.vx -= attacker.facing * 210;
@@ -644,53 +827,66 @@ import { createScene3D } from './scene3d.js';
         defender.lightHitCount = 0;
       }
 
-      const scale = isSuper
-        ? Math.max(0.75, 1 - (defender.hitCombo - 1) * 0.06)
-        : Math.max(0.45, 1 - (defender.hitCombo - 1) * 0.12);
-
-      // Collapsed crater bonus damage on heavy slams
-      const craterBonus = (isHeavy && isUsing3D() && scene3d.getTerrainStateAt(defender.x) !== 'intact') ? 16 : 0;
-      finalDmg = Math.max(12, Math.round(rawDmg * scale) + craterBonus);
+      if (isUsing3D() && isHeavy && scene3d.getTerrainStateAt(defender.x) === 'collapsed' && !defender.onPlatform) {
+        finalDmg = Math.round(finalDmg * 1.15);
+      }
 
       defender.hp = Math.max(0, defender.hp - finalDmg);
-      defender.state = defender.hp <= 0 ? 'ko' : 'hit';
+      defender.state = 'hit';
       defender.stateTime = 0;
-      defender.stateDur = (isHeavy || isSuper)
-        ? 0.56
+      defender.stateDur = isHeavy
+        ? (isSuper ? 0.44 : 0.30)
         : (defender.lightHitCount >= 2 ? 0.20 : 0.24);
       defender.vx = attacker.facing * knockX;
-      defender.vy = knockY;
+      if (knockY < 0) {
+        defender.vy = knockY;
+        defender.onPlatform = null;
+      }
 
       if (defender.x <= 125 || defender.x >= W - 125) {
-        if (attacker) attacker.vx -= attacker.facing * 180;
+        if (attacker) attacker.vx = -attacker.facing * 240;
       }
 
       if (attacker && typeof attacker.sp === 'number') {
-        attacker.sp = Math.min(attacker.maxSp, attacker.sp + (isHeavy ? 18 : 12));
+        const gainMult = (!is2PMode() && attacker.isPlayer === false) ? cfg.spMult : 1.0;
+        if (!isSuper) attacker.sp = Math.min(attacker.maxSp, attacker.sp + (isHeavy ? 18 : 11) * gainMult);
         attacker.comboCount++;
         attacker.comboTimer = 1.65;
-      }
-      defender.sp = Math.min(defender.maxSp, defender.sp + 14);
-
-      if (attacker && attacker.isPlayer) {
-        game.stats.dmgDealt += finalDmg;
-        if (attacker.comboCount > game.stats.maxCombo) game.stats.maxCombo = attacker.comboCount;
-      }
-
-      if (isHeavy || isSuper) {
-        SFX.hitHeavy();
-        game.hitstop = isSuper ? 0.11 : 0.075;
-        game.shake = isSuper ? 16 : 9;
-        const pColor = (attacker && attacker.spec) ? attacker.spec.accentLight : '#fde047';
-        const pShape = (attacker && attacker.spec) ? attacker.spec.particleShape : 'star';
-        spawnParticles(defender.x, defender.y - 95, pColor, isSuper ? 26 : 16, 340, pShape);
-
-        // Heavy & super impacts crack terrain & jolt stalls
-        if (isUsing3D()) {
-          damageTerrainAt(defender.x, isSuper ? 55 : 30);
-          damageStallsAt(defender.x, isSuper ? 240 : 185, isSuper ? 55 : 28);
-          if (isSuper) scene3d.knockLanternsNear(defender.x, 220);
+        if (attacker.isPlayer) {
+          game.stats.dmgDealt += finalDmg;
+          game.stats.maxCombo = Math.max(game.stats.maxCombo, attacker.comboCount);
+          record.maxCombo = Math.max(record.maxCombo, attacker.comboCount);
         }
+      }
+      const defSpMult = (!is2PMode() && !defender.isPlayer) ? cfg.spMult : 1.0;
+      defender.sp = Math.min(defender.maxSp, defender.sp + 8 * defSpMult);
+
+      if (isUsing3D()) {
+        if (isSuper) {
+          damageTerrainAt(defender.x, 58);
+          damageStallsAt(defender.x, 230, 62);
+          scene3d.knockLanternsNear(defender.x, 260);
+        } else if (isHeavy) {
+          damageTerrainAt(defender.x, 26);
+          damageStallsAt(defender.x, 175, 32);
+          scene3d.knockLanternsNear(defender.x, 150);
+        } else {
+          damageStallsAt(defender.x, 125, 10);
+        }
+      }
+
+      if (isSuper) {
+        SFX.explosion();
+        game.hitstop = 0.095;
+        game.shake = 18;
+        spawnShockwave(defender.x, defender.y - 90, attacker.spec.accent, 190);
+        spawnParticles(defender.x, defender.y - 95, attacker.spec.accentLight, 24, 380, attacker.spec.particleShape || 'star');
+        if (isUsing3D()) scene3d.spawnExplosion3D(defender.x, defender.y - 80);
+      } else if (isHeavy) {
+        SFX.hitHeavy();
+        game.hitstop = 0.075;
+        game.shake = 10;
+        spawnParticles(defender.x, defender.y - 95, attacker.spec.accentLight, 18, 340, attacker.spec.particleShape || 'star');
       } else {
         SFX.hitLight();
         game.hitstop = 0.042;
@@ -700,7 +896,6 @@ import { createScene3D } from './scene3d.js';
 
       addPopup(defender.x, defender.y - 160, `-${finalDmg}`, isSuper ? '#fb7185' : isHeavy ? '#fb923c' : '#fde047', isSuper ? 36 : isHeavy ? 30 : 24);
 
-      // Apply Fighter Clothing Damage
       const defaultCloth = isSuper ? 35 : isHeavy ? 18 : attackType === 'special' ? 16 : 6;
       applyClothDamage(defender, clothDmgOverride !== null ? clothDmgOverride : defaultCloth);
 
@@ -709,6 +904,7 @@ import { createScene3D } from './scene3d.js';
         if (attackType === 'light' && defender.lightHitCount >= MAX_LIGHT_CHAIN) {
           defender.vx = attacker.facing * 480;
           defender.vy = -250;
+          defender.onPlatform = null;
           defender.stateDur = 0.34;
           defender.invuln = 0.62;
           if (attacker) attacker.vx = -attacker.facing * 220;
@@ -720,6 +916,7 @@ import { createScene3D } from './scene3d.js';
         } else if (!isSuper && defender.hitCombo >= MAX_COMBO_HITS) {
           defender.vx = attacker.facing * 540;
           defender.vy = -290;
+          defender.onPlatform = null;
           defender.stateDur = 0.38;
           defender.invuln = 0.68;
           if (attacker) attacker.vx = -attacker.facing * 280;
@@ -740,6 +937,7 @@ import { createScene3D } from './scene3d.js';
   function triggerKO(winner, loser) {
     loser.state = 'ko';
     loser.stateTime = 0;
+    loser.onPlatform = null;
     loser.vx = (winner.x <= loser.x ? 1 : -1) * 420;
     loser.vy = -440;
     winner.wins++;
@@ -750,37 +948,92 @@ import { createScene3D } from './scene3d.js';
     game.mode = 'round_end';
     game.phaseTimer = 2.4;
     game.bannerText = 'K.O.!!';
-    game.bannerSub = `${winner.spec.name} 拿下第 ${game.round} 回合！`;
+    const side = winner.isPlayer ? '1P' : (is2PMode() ? '2P' : 'CPU');
+    game.bannerSub = `${side} ${winner.spec.name} 拿下第 ${game.round} 回合！`;
   }
 
   function spawnWaveProjectile(f, isSuper) {
     const baseSpeed = f.spec.projSpeed || 640;
     const speed = isSuper ? baseSpeed + 180 : baseSpeed;
     const bonusR = f.spec.projRadiusBonus || 0;
-    game.projectiles.push({
-      id: nextProjId++,
-      owner: f,
-      x: f.x + f.facing * 92,
-      y: f.y - 92,
-      vx: f.facing * speed,
-      radius: (isSuper ? 68 : 42) + bonusR,
-      dmg: isSuper ? 210 : 95,
-      isSuper,
-      style: f.spec.projStyle,
-      color: f.spec.projColor,
-      glow: f.spec.projGlow,
-      life: 1.8,
-      hitOnce: false
-    });
+    const pattern = isSuper ? 'straight' : (f.spec.projPattern || 'straight');
+
+    if (pattern === 'parabolic') {
+      game.projectiles.push({
+        id: nextProjId++,
+        pattern: 'parabolic',
+        owner: f,
+        x: f.x + f.facing * 75,
+        y: f.y - 108,
+        vx: f.facing * speed,
+        vy: f.spec.projInitVy || -430,
+        gravity: f.spec.projGravity || 880,
+        bouncesLeft: f.spec.projBounces || 0,
+        splash: f.spec.projSplash || 0,
+        worldZ: f._worldZ ?? 0.14,
+        radius: 40 + bonusR,
+        dmg: 98,
+        isSuper: false,
+        style: f.spec.projStyle,
+        color: f.spec.projColor,
+        glow: f.spec.projGlow,
+        life: 2.8,
+        hitOnce: false
+      });
+    } else if (pattern === 'burrow') {
+      game.projectiles.push({
+        id: nextProjId++,
+        pattern: 'burrow',
+        phase: 'burrowing',
+        phaseTimer: 0.52,
+        eruptProg: 0,
+        owner: f,
+        x: f.x + f.facing * 78,
+        y: GROUND_Y - 12,
+        groundY: GROUND_Y,
+        vx: f.facing * (speed * 1.15),
+        speed: speed * 1.15,
+        worldZ: f._worldZ ?? 0.10,
+        radius: 52 + bonusR,
+        dmg: 108,
+        isSuper: false,
+        style: f.spec.projStyle,
+        color: f.spec.projColor,
+        glow: f.spec.projGlow,
+        life: 1.8,
+        hitOnce: false
+      });
+    } else {
+      game.projectiles.push({
+        id: nextProjId++,
+        pattern: 'straight',
+        owner: f,
+        x: f.x + f.facing * 92,
+        y: f.y - 92,
+        vx: f.facing * speed,
+        vy: 0,
+        worldZ: f._worldZ ?? 0.14,
+        radius: (isSuper ? 68 : 42) + bonusR,
+        dmg: isSuper ? 210 : 95,
+        isSuper,
+        style: f.spec.projStyle,
+        color: f.spec.projColor,
+        glow: f.spec.projGlow,
+        life: 1.8,
+        hitOnce: false
+      });
+    }
   }
 
   // =========================================================================
-  // 4. CPU AI CONTROLLER (PROP-AWARE + ANTI-INFINITE AWARE)
+  // 4. REBALANCED CPU AI CONTROLLER (PLATFORM & PROP AWARE)
   // =========================================================================
   function updateAI(dt) {
+    if (is2PMode()) return;
     const cpu = game.cpu;
     const p1 = game.p1;
-    const cfg = DIFF_CONFIG[selectedDiff];
+    const diffKey = activeDiff();
+    const cfg = DIFF_CONFIG[diffKey];
 
     if (cpu.state === 'hit' || cpu.state === 'ko' || ['light', 'heavy', 'special', 'super', 'dash'].includes(cpu.state)) {
       return;
@@ -791,20 +1044,32 @@ import { createScene3D } from './scene3d.js';
     const dir = dx >= 0 ? 1 : -1;
 
     const incomingProj = game.projectiles.find(
-      pr => pr.owner === p1 && Math.abs(pr.x - cpu.x) < 250 && Math.sign(pr.vx) === -dir
+      pr => pr.owner === p1 && Math.abs(pr.x - cpu.x) < 250 && (pr.pattern === 'burrow' ? pr.phase === 'telegraph' : Math.sign(pr.vx) === -dir)
     );
+
+    if (cpu.postAttackPause > 0) {
+      game.aiIntent = 'idle';
+      cpu.state = isGrounded(cpu) ? 'idle' : 'jump';
+      cpu.vx *= 0.8;
+      return;
+    }
 
     game.aiTimer -= dt;
     if (game.aiTimer <= 0) {
-      game.aiTimer = cfg.react * (0.75 + Math.random() * 0.55);
+      game.aiTimer = cfg.react * (0.78 + Math.random() * 0.5);
 
       if (incomingProj) {
         const r = Math.random();
         if (r < cfg.blockChance * 0.85) {
+          if (cpu.state !== 'block') {
+            cpu.blockStartTimer = diffKey === 'easy' ? 0 : 0.13;
+          }
           game.aiIntent = 'block';
-        } else if (r < cfg.blockChance + 0.35 && cpu.y >= GROUND_Y - 2) {
+        } else if (r < cfg.blockChance + 0.32 && isGrounded(cpu)) {
+          cpu.onPlatform = null;
           cpu.vy = cpu.spec.jumpVel;
-          cpu.vx = dir * cpu.spec.speed * 0.7;
+          cpu.jumpsUsed = 1;
+          cpu.vx = dir * cpu.spec.speed * 0.7 * cfg.moveScale;
           SFX.jump();
           game.aiIntent = 'approach';
         } else {
@@ -813,17 +1078,15 @@ import { createScene3D } from './scene3d.js';
         return;
       }
 
-      // Throw gas immediately if accidentally picked up!
       if (cpu.heldProp && cpu.heldProp.kind === 'gas') {
         cpu.facing = dir;
         pickupOrUseProp(cpu);
         return;
       }
 
-      // Seek heal item when injured
-      if (cpu.hp / cpu.maxHp < 0.68 && !cpu.heldProp && Math.random() < cfg.propChance) {
+      if (cpu.hp / cpu.maxHp < 0.65 && !cpu.heldProp && Math.random() < cfg.propChance) {
         const healProp = game.props.find(
-          pr => pr.state === 'ground' && PROP_DEFS[pr.kind].type === 'heal' && Math.abs(pr.x - cpu.x) <= 300
+          pr => pr.state === 'ground' && PROP_DEFS[pr.kind].type === 'heal' && Math.abs(pr.x - cpu.x) <= 300 && Math.abs(pr.y - cpu.y) <= 95
         );
         if (healProp) {
           if (Math.abs(healProp.x - cpu.x) <= 85) {
@@ -835,10 +1098,9 @@ import { createScene3D } from './scene3d.js';
         }
       }
 
-      // Opportunistic weapon/shield pickup
       if (!cpu.heldProp && Math.random() < cfg.propChance * 0.55) {
         const nearProp = game.props.find(
-          pr => pr.state === 'ground' && PROP_DEFS[pr.kind].type !== 'explosive' && Math.abs(pr.x - cpu.x) <= 170
+          pr => pr.state === 'ground' && PROP_DEFS[pr.kind].type !== 'explosive' && Math.abs(pr.x - cpu.x) <= 170 && Math.abs(pr.y - cpu.y) <= 95
         );
         if (nearProp) {
           if (Math.abs(nearProp.x - cpu.x) <= 85) {
@@ -850,52 +1112,73 @@ import { createScene3D } from './scene3d.js';
         }
       }
 
+      // Climb toward elevated 1P on Smash platforms
+      if (p1.y < cpu.y - 60 && dist < 340 && Math.random() < cfg.aggro * 0.65) {
+        if (isGrounded(cpu)) {
+          cpu.onPlatform = null;
+          cpu.vy = cpu.spec.jumpVel;
+          cpu.jumpsUsed = 1;
+          SFX.jump();
+        } else if (cpu.jumpsUsed < 2 && cpu.vy > -120) {
+          cpu.vy = cpu.spec.jumpVel * 0.92;
+          cpu.jumpsUsed = 2;
+          SFX.jump();
+          spawnShockwave(cpu.x, cpu.y - 10, '#38bdf8', 90);
+        }
+        game.aiIntent = 'approach';
+        return;
+      }
+
       // React to player attacking up close
-      if (['light', 'heavy', 'special', 'super'].includes(p1.state) && dist < 215) {
+      if (['light', 'heavy', 'special', 'super'].includes(p1.state) && dist < 215 && Math.abs(p1.y - cpu.y) < 110) {
         const shieldBoost = (cpu.heldProp && cpu.heldProp.kind === 'signshield') ? 0.2 : 0;
         if (Math.random() < cfg.blockChance + shieldBoost) {
+          if (cpu.state !== 'block') cpu.blockStartTimer = diffKey === 'easy' ? 0 : 0.13;
           game.aiIntent = 'block';
           return;
         }
       }
 
-      // Super opportunity
       if (cpu.sp >= 100 && dist < 560 && Math.random() < cfg.superChance) {
         startAttack(cpu, 'super');
         game.aiIntent = 'idle';
         return;
       }
 
-      // Throw held weapon from mid-range occasionally
-      if (cpu.heldProp && PROP_DEFS[cpu.heldProp.kind].type === 'weapon' && dist > 260 && dist < 620 && Math.random() < 0.3) {
+      if (cpu.heldProp && PROP_DEFS[cpu.heldProp.kind].type === 'weapon' && dist > 260 && dist < 620 && Math.random() < cfg.propChance * 0.45) {
         cpu.facing = dir;
         pickupOrUseProp(cpu);
         return;
       }
 
       // Close range combat
-      if (dist < 165) {
+      if (dist < 165 && Math.abs(p1.y - cpu.y) < 110) {
         const r = Math.random();
-        if (r < cfg.aggro * 0.45 && cpu.lightCd <= 0) {
+        if (r < cfg.aggro * 0.52 && cpu.lightCd <= 0) {
           startAttack(cpu, 'light');
         } else if (r < cfg.aggro * 0.90) {
           startAttack(cpu, 'heavy');
-        } else if (r < cfg.aggro + 0.12 && cpu.sp >= 30) {
+        } else if (r < cfg.aggro + 0.08 && cpu.sp >= 30 && Math.random() < cfg.specialChance) {
           startAttack(cpu, 'special');
         } else {
-          game.aiIntent = 'retreat';
+          game.aiIntent = Math.random() < 0.55 ? 'retreat' : 'idle';
         }
         return;
       }
 
-      // Mid-to-far range
-      if (dist >= 165 && dist < 440) {
+      // Mid-to-far range (includes breathing-room pauses on Easy/Normal)
+      if (Math.random() < cfg.idleSpacingChance) {
+        game.aiIntent = Math.random() < 0.35 ? 'retreat' : 'idle';
+        return;
+      }
+
+      if (dist >= 165 && dist < 460) {
         const r = Math.random();
         if (cpu.sp >= 30 && r < cfg.specialChance) {
           startAttack(cpu, 'special');
         } else if (r < cfg.aggro) {
           game.aiIntent = 'approach';
-          if (selectedDiff === 'hard' && cpu.dashCd <= 0 && Math.random() < 0.35) {
+          if (diffKey === 'hard' && cpu.dashCd <= 0 && Math.random() < 0.35) {
             cpu.lightSpamCount = 0;
             cpu.state = 'dash';
             cpu.stateTime = 0;
@@ -910,33 +1193,33 @@ import { createScene3D } from './scene3d.js';
         return;
       }
 
-      // Far range
-      if (cpu.sp >= 30 && Math.random() < cfg.specialChance * 0.85) {
+      if (cpu.sp >= 30 && Math.random() < cfg.specialChance * 0.75) {
         startAttack(cpu, 'special');
       } else {
-        game.aiIntent = 'approach';
+        game.aiIntent = Math.random() < cfg.aggro + 0.35 ? 'approach' : 'idle';
       }
     }
 
-    const craterSlow = isUsing3D() && scene3d.getTerrainStateAt(cpu.x) === 'collapsed' ? 0.84 : 1.0;
+    const craterSlow = isUsing3D() && !cpu.onPlatform && scene3d.getTerrainStateAt(cpu.x) === 'collapsed' ? 0.84 : 1.0;
+    const spd = cpu.spec.speed * cfg.moveScale * craterSlow;
     if (game.aiIntent === 'block') {
       cpu.lightSpamCount = 0;
       cpu.state = 'block';
       cpu.vx *= 0.7;
     } else if (game.aiIntent === 'move_left') {
-      cpu.state = cpu.y < GROUND_Y - 2 ? 'jump' : 'walk';
-      cpu.vx = -cpu.spec.speed * 0.92 * craterSlow;
+      cpu.state = isGrounded(cpu) ? 'walk' : 'jump';
+      cpu.vx = -spd;
     } else if (game.aiIntent === 'move_right') {
-      cpu.state = cpu.y < GROUND_Y - 2 ? 'jump' : 'walk';
-      cpu.vx = cpu.spec.speed * 0.92 * craterSlow;
+      cpu.state = isGrounded(cpu) ? 'walk' : 'jump';
+      cpu.vx = spd;
     } else if (game.aiIntent === 'approach') {
-      cpu.state = cpu.y < GROUND_Y - 2 ? 'jump' : 'walk';
-      cpu.vx = dir * cpu.spec.speed * 0.92 * craterSlow;
+      cpu.state = isGrounded(cpu) ? 'walk' : 'jump';
+      cpu.vx = dir * spd;
     } else if (game.aiIntent === 'retreat') {
-      cpu.state = cpu.y < GROUND_Y - 2 ? 'jump' : 'walk';
-      cpu.vx = -dir * cpu.spec.speed * 0.75 * craterSlow;
+      cpu.state = isGrounded(cpu) ? 'walk' : 'jump';
+      cpu.vx = -dir * spd * 0.82;
     } else {
-      if (cpu.y >= GROUND_Y - 2) cpu.state = 'idle';
+      if (isGrounded(cpu)) cpu.state = 'idle';
       cpu.vx *= 0.78;
     }
   }
@@ -964,9 +1247,18 @@ import { createScene3D } from './scene3d.js';
     }
   }
 
-  function updateFighter(f, opp, dt) {
+  function finishAttackState(f) {
+    f.state = isGrounded(f) ? 'idle' : 'jump';
+    f.isAirSlam = false;
+    if (!f.isPlayer && !is2PMode()) {
+      f.postAttackPause = DIFF_CONFIG[activeDiff()].postAttackPause || 0;
+    }
+  }
+
+  function updateFighter(f, opp, dt, ctrlKeys, ctrlPressed) {
+    const spRate = (!f.isPlayer && !is2PMode()) ? DIFF_CONFIG[activeDiff()].spMult * 5.2 : 5.2;
     if (game.mode === 'fighting' && f.state !== 'ko') {
-      f.sp = Math.min(f.maxSp, f.sp + dt * 5.2);
+      f.sp = Math.min(f.maxSp, f.sp + dt * spRate);
     }
 
     if (f.displayHp > f.hp) {
@@ -977,6 +1269,10 @@ import { createScene3D } from './scene3d.js';
     if (f.dashCd > 0) f.dashCd -= dt;
     if (f.lightCd > 0) f.lightCd -= dt;
     if (f.atkBuffTimer > 0) f.atkBuffTimer -= dt;
+    if (f.dropThroughTimer > 0) f.dropThroughTimer -= dt;
+    if (f.downTapTimer > 0) f.downTapTimer -= dt;
+    if (f.blockStartTimer > 0) f.blockStartTimer -= dt;
+    if (f.postAttackPause > 0) f.postAttackPause -= dt;
     if (f.lightSpamTimer > 0) {
       f.lightSpamTimer -= dt;
       if (f.lightSpamTimer <= 0) f.lightSpamCount = 0;
@@ -995,13 +1291,13 @@ import { createScene3D } from './scene3d.js';
 
     // Active Escape ("受身反擊") during multi-hit stun
     if (game.mode === 'fighting' && f.state === 'hit' && f.sp >= ACTIVE_ESCAPE_COST) {
-      if (f.isPlayer && f.hitCombo >= 2 && (keyPressed.dash || keyPressed.down)) {
+      if (ctrlKeys && ctrlPressed && f.hitCombo >= 2 && (ctrlPressed.dash || ctrlPressed.down)) {
         triggerActiveEscape(f, opp);
         return;
       }
-      if (!f.isPlayer && f.hitCombo >= 3 && !f.cpuEscapeChecked) {
+      if (!f.isPlayer && !is2PMode() && f.hitCombo >= 3 && !f.cpuEscapeChecked) {
         f.cpuEscapeChecked = true;
-        if (Math.random() < DIFF_CONFIG[selectedDiff].escapeChance) {
+        if (Math.random() < DIFF_CONFIG[activeDiff()].escapeChance) {
           triggerActiveEscape(f, opp);
           return;
         }
@@ -1012,48 +1308,75 @@ import { createScene3D } from './scene3d.js';
       f.facing = opp.x >= f.x ? 1 : -1;
     }
 
-    // Player inputs
-    if (f.isPlayer && game.mode === 'fighting' && f.state !== 'hit' && f.state !== 'ko') {
+    // Human Controls (1P or Local 2P)
+    if (ctrlKeys && ctrlPressed && game.mode === 'fighting' && f.state !== 'hit' && f.state !== 'ko') {
       const attacking = ['light', 'heavy', 'special', 'super', 'dash'].includes(f.state);
 
-      if (keyPressed.useProp && !attacking) {
+      if (ctrlPressed.useProp && !attacking) {
         pickupOrUseProp(f);
-      } else if (keyPressed.super && !attacking) {
+      } else if (ctrlPressed.super && !attacking) {
         startAttack(f, 'super');
-      } else if (keyPressed.special && !attacking) {
+      } else if (ctrlPressed.special && !attacking) {
         startAttack(f, 'special');
-      } else if (keyPressed.heavy && !attacking) {
+      } else if (ctrlPressed.heavy && !attacking) {
         startAttack(f, 'heavy');
-      } else if (keyPressed.light && !attacking) {
+      } else if (ctrlPressed.light && !attacking) {
         startAttack(f, 'light');
-      } else if (keyPressed.dash && !attacking && f.dashCd <= 0) {
+      } else if (ctrlPressed.dash && !attacking && f.dashCd <= 0) {
         f.lightSpamCount = 0;
         f.state = 'dash';
         f.stateTime = 0;
         f.stateDur = 0.2;
         f.dashCd = 0.85;
         f.invuln = 0.16;
-        const dashDir = keys.left ? -1 : keys.right ? 1 : f.facing;
+        const dashDir = ctrlKeys.left ? -1 : ctrlKeys.right ? 1 : f.facing;
         f.vx = dashDir * 760;
         SFX.dash();
         spawnParticles(f.x, f.y - 20, '#cbd5e1', 7, 160);
       } else if (!attacking) {
-        if (keys.down && f.y >= GROUND_Y - 2) {
+        // Double-tap down drops through standable Smash platforms
+        if (ctrlPressed.down) {
+          if (f.onPlatform && f.downTapTimer > 0) {
+            dropFromPlatform(f);
+            f.downTapTimer = 0;
+          } else {
+            f.downTapTimer = 0.28;
+          }
+        }
+
+        if (ctrlKeys.down && ctrlPressed.up && f.onPlatform) {
+          dropFromPlatform(f);
+        } else if (ctrlKeys.down && isGrounded(f)) {
+          if (f.state !== 'block') {
+            f.blockStartTimer = 0.17; // Just Guard timing window
+          }
           f.lightSpamCount = 0;
           f.state = 'block';
           f.vx *= 0.72;
         } else {
           let move = 0;
-          if (keys.left) move -= 1;
-          if (keys.right) move += 1;
-          const craterSlow = isUsing3D() && scene3d.getTerrainStateAt(f.x) === 'collapsed' ? 0.84 : 1.0;
+          if (ctrlKeys.left) move -= 1;
+          if (ctrlKeys.right) move += 1;
+          const craterSlow = isUsing3D() && !f.onPlatform && scene3d.getTerrainStateAt(f.x) === 'collapsed' ? 0.84 : 1.0;
           f.vx = move * f.spec.speed * craterSlow;
-          if (keyPressed.up && f.y >= GROUND_Y - 2) {
-            f.vy = f.spec.jumpVel;
-            f.state = 'jump';
-            SFX.jump();
-            spawnParticles(f.x, GROUND_Y, '#cbd5e1', 6, 120);
-          } else if (f.y >= GROUND_Y - 2) {
+
+          if (ctrlPressed.up) {
+            if (isGrounded(f)) {
+              f.onPlatform = null;
+              f.vy = f.spec.jumpVel;
+              f.jumpsUsed = 1;
+              f.state = 'jump';
+              SFX.jump();
+              spawnParticles(f.x, f.y, '#cbd5e1', 6, 120);
+            } else if (f.jumpsUsed < f.maxJumps) {
+              f.vy = f.spec.jumpVel * 0.92;
+              f.jumpsUsed = 2;
+              f.state = 'jump';
+              SFX.jump();
+              spawnShockwave(f.x, f.y - 10, '#38bdf8', 95);
+              spawnParticles(f.x, f.y, '#7dd3fc', 8, 170, 'spark');
+            }
+          } else if (isGrounded(f)) {
             f.state = move !== 0 ? 'walk' : 'idle';
           }
         }
@@ -1068,7 +1391,7 @@ import { createScene3D } from './scene3d.js';
         f.afterimages.push({ x: f.x, y: f.y, facing: f.facing, life: 0.18 });
       }
       if (f.stateTime >= f.stateDur) {
-        f.state = f.y < GROUND_Y - 2 ? 'jump' : 'idle';
+        f.state = isGrounded(f) ? 'idle' : 'jump';
         f.vx *= 0.35;
       }
     } else if (f.state === 'light') {
@@ -1094,38 +1417,43 @@ import { createScene3D } from './scene3d.js';
           }
         }
       }
-      if (f.stateTime >= f.stateDur) f.state = f.y < GROUND_Y - 2 ? 'jump' : 'idle';
+      if (f.stateTime >= f.stateDur) finishAttackState(f);
     } else if (f.state === 'heavy') {
-      f.vx *= 0.88;
-      if (!f.hitDealt && f.stateTime >= 0.19 && f.stateTime <= 0.38) {
-        const heldDef = f.heldProp ? PROP_DEFS[f.heldProp.kind] : null;
-        const isWeapon = heldDef && heldDef.type === 'weapon';
-        const reach = (f.spec.heavyReach || 165) + (f.spec.reachBonus || 0) + (isWeapon ? heldDef.reachBonus : 0);
-        damageGroundPropsInRange(f, reach);
-        if (Math.sign(opp.x - f.x) === f.facing && Math.abs(opp.x - f.x) <= reach && Math.abs(opp.y - f.y) < 125) {
-          f.hitDealt = true;
-          if (isWeapon) {
-            if (heldDef.kind === 'wok') SFX.metalClang(); else SFX.woodSmash();
-            applyHit(f, opp, heldDef.dmg, 370, -310, true, false, 'heavy', heldDef.clothDmg);
-            f.heldProp.uses--;
-            if (f.heldProp.uses <= 0) {
-              if (isUsing3D()) scene3d.spawnDebris(f.x + f.facing * 60, f.y - 80, heldDef.debrisColor, 12, heldDef.debrisKind);
-              addPopup(f.x, f.y - 185, `${heldDef.shortName}碎裂！`, '#fca5a5', 22);
-              f.heldProp = null;
+      if (!f.isAirSlam) {
+        f.vx *= 0.88;
+        if (!f.hitDealt && f.stateTime >= 0.19 && f.stateTime <= 0.38) {
+          const heldDef = f.heldProp ? PROP_DEFS[f.heldProp.kind] : null;
+          const isWeapon = heldDef && heldDef.type === 'weapon';
+          const reach = (f.spec.heavyReach || 165) + (f.spec.reachBonus || 0) + (isWeapon ? heldDef.reachBonus : 0);
+          damageGroundPropsInRange(f, reach);
+          if (Math.sign(opp.x - f.x) === f.facing && Math.abs(opp.x - f.x) <= reach && Math.abs(opp.y - f.y) < 125) {
+            f.hitDealt = true;
+            if (isWeapon) {
+              if (heldDef.kind === 'wok') SFX.metalClang(); else SFX.woodSmash();
+              applyHit(f, opp, heldDef.dmg, 370, -310, true, false, 'heavy', heldDef.clothDmg);
+              f.heldProp.uses--;
+              if (f.heldProp.uses <= 0) {
+                if (isUsing3D()) scene3d.spawnDebris(f.x + f.facing * 60, f.y - 80, heldDef.debrisColor, 12, heldDef.debrisKind);
+                addPopup(f.x, f.y - 185, `${heldDef.shortName}碎裂！`, '#fca5a5', 22);
+                f.heldProp = null;
+              }
+            } else {
+              applyHit(f, opp, f.spec.heavyDmg || 118, 340, -290, true, false, 'heavy');
             }
-          } else {
-            applyHit(f, opp, f.spec.heavyDmg || 118, 340, -290, true, false, 'heavy');
-          }
-        } else if (!f.hitDealt && f.stateTime >= 0.34) {
-          // Ground slam on whiff still cracks terrain & jolts nearby stalls!
-          f.hitDealt = true;
-          if (isUsing3D()) {
-            damageTerrainAt(f.x + f.facing * 95, 22);
-            damageStallsAt(f.x + f.facing * 95, 160, 18);
+          } else if (!f.hitDealt && f.stateTime >= 0.34) {
+            f.hitDealt = true;
+            if (isUsing3D()) {
+              if (f.onPlatform) {
+                damageStallsAt(f.x, 120, 26);
+              } else {
+                damageTerrainAt(f.x + f.facing * 95, 22);
+                damageStallsAt(f.x + f.facing * 95, 160, 18);
+              }
+            }
           }
         }
+        if (f.stateTime >= f.stateDur) finishAttackState(f);
       }
-      if (f.stateTime >= f.stateDur) f.state = f.y < GROUND_Y - 2 ? 'jump' : 'idle';
     } else if (f.state === 'special' || f.state === 'super') {
       f.vx *= 0.8;
       const fireAt = f.state === 'super' ? 0.28 : 0.22;
@@ -1133,30 +1461,99 @@ import { createScene3D } from './scene3d.js';
         f.hitDealt = true;
         spawnWaveProjectile(f, f.state === 'super');
       }
-      if (f.stateTime >= f.stateDur) f.state = f.y < GROUND_Y - 2 ? 'jump' : 'idle';
+      if (f.stateTime >= f.stateDur) finishAttackState(f);
     } else if (f.state === 'hit') {
       f.vx *= 0.9;
-      if (f.stateTime >= f.stateDur && f.y >= GROUND_Y - 2) {
+      if (f.stateTime >= f.stateDur && isGrounded(f)) {
         f.state = 'idle';
         f.invuln = Math.max(f.invuln, 0.14);
-        if (!f.isPlayer) game.aiTimer = 0.04;
+        if (!f.isPlayer && !is2PMode()) game.aiTimer = 0.04;
       }
     } else if (f.state === 'ko') {
       f.vx *= 0.93;
     }
 
-    // Physics integration
+    // Physics integration & Smash Bros platform collisions
+    const prevY = f.y;
     f.x += f.vx * dt;
     f.vy += GRAVITY * dt;
     f.y += f.vy * dt;
 
-    if (f.y >= GROUND_Y) {
-      if (f.vy > 320) {
-        spawnParticles(f.x, GROUND_Y, '#cbd5e1', 7, 140);
+    const plats = getActivePlatforms();
+    if (f.onPlatform) {
+      const stillActive = plats.find(p => p.index === f.onPlatform.index);
+      if (!stillActive) {
+        f.onPlatform = null;
+        f.vy = -120;
+        f.state = f.state === 'ko' ? 'ko' : 'jump';
+        addPopup(f.x, f.y - 170, '平台塌陷！', '#fb923c', 22);
+      } else if (f.x < stillActive.xMin || f.x > stillActive.xMax) {
+        f.onPlatform = null;
+        if (f.state === 'walk' || f.state === 'idle' || f.state === 'block') f.state = 'jump';
+      } else if (f.y >= stillActive.y && f.dropThroughTimer <= 0) {
+        f.y = stillActive.y;
+        f.vy = 0;
+        f.onPlatform = stillActive;
+        f.jumpsUsed = 0;
+        if (f.state === 'jump') f.state = 'idle';
       }
+    } else if (f.vy >= 0 && f.dropThroughTimer <= 0 && f.state !== 'ko') {
+      let bestPlat = null;
+      for (const p of plats) {
+        if (f.x >= p.xMin && f.x <= p.xMax && prevY <= p.y + 14 && f.y >= p.y) {
+          if (!bestPlat || p.y < bestPlat.y) bestPlat = p;
+        }
+      }
+      if (bestPlat) {
+        if (f.vy > 320) spawnParticles(f.x, bestPlat.y, '#fde047', 7, 140);
+        f.y = bestPlat.y;
+        f.vy = 0;
+        f.onPlatform = bestPlat;
+        f.jumpsUsed = 0;
+        if (f.state === 'jump') f.state = 'idle';
+      }
+    }
+
+    if (f.y >= GROUND_Y) {
+      if (f.vy > 320) spawnParticles(f.x, GROUND_Y, '#cbd5e1', 7, 140);
       f.y = GROUND_Y;
       f.vy = 0;
+      f.onPlatform = null;
+      f.jumpsUsed = 0;
       if (f.state === 'jump') f.state = 'idle';
+    }
+
+    // Resolve Air Heavy Slam impact upon landing on road or stall platform
+    if (f.isAirSlam && isGrounded(f)) {
+      f.isAirSlam = false;
+      f.hitDealt = true;
+      SFX.slam();
+      game.shake = 15;
+      game.hitstop = 0.055;
+      spawnShockwave(f.x, f.y, '#fb923c', 175);
+      spawnParticles(f.x, f.y - 15, '#fb923c', 18, 320, 'spark');
+      if (isUsing3D()) {
+        if (f.onPlatform) {
+          damageStallsAt(f.x, 125, 58);
+        } else {
+          damageTerrainAt(f.x, 48);
+          damageStallsAt(f.x, 150, 28);
+        }
+      }
+      for (let i = game.props.length - 1; i >= 0; i--) {
+        const pr = game.props[i];
+        if (pr.state === 'ground' && Math.abs(pr.x - f.x) <= 145 && Math.abs(pr.y - f.y) < 95) {
+          game.props.splice(i, 1);
+          if (pr.kind === 'gas') triggerGasExplosion(pr.x, pr.y, f);
+          else shatterProp(pr, '震碎物件！');
+        }
+      }
+      if (Math.abs(opp.x - f.x) <= 165 && Math.abs(opp.y - f.y) <= 115) {
+        const slamDir = opp.x >= f.x ? 1 : -1;
+        const fakeAtk = { ...f, facing: slamDir };
+        applyHit(fakeAtk, opp, Math.round((f.spec.heavyDmg || 118) * 1.05), 370, -340, true, false, 'heavy');
+      }
+      finishAttackState(f);
     }
 
     f.x = Math.max(85, Math.min(W - 85, f.x));
@@ -1168,11 +1565,13 @@ import { createScene3D } from './scene3d.js';
   }
 
   function updateProps(dt) {
+    const plats = getActivePlatforms();
     for (let i = game.props.length - 1; i >= 0; i--) {
       const pr = game.props[i];
       const def = PROP_DEFS[pr.kind];
 
       if (pr.state === 'thrown') {
+        const prevY = pr.y;
         pr.x += pr.vx * dt;
         pr.vy += GRAVITY * 0.65 * dt;
         pr.y += pr.vy * dt;
@@ -1192,16 +1591,29 @@ import { createScene3D } from './scene3d.js';
           continue;
         }
 
-        // Thrown prop hits ground or exits stage
-        if (pr.y >= GROUND_Y) {
-          pr.y = GROUND_Y;
+        // Thrown prop hitting platform roof or road
+        let landedPlat = null;
+        if (pr.vy >= 0) {
+          for (const p of plats) {
+            if (pr.x >= p.xMin && pr.x <= p.xMax && prevY <= p.y + 12 && pr.y >= p.y) {
+              landedPlat = p;
+              break;
+            }
+          }
+        }
+        if (landedPlat || pr.y >= GROUND_Y) {
+          pr.y = landedPlat ? landedPlat.y : GROUND_Y;
+          pr.onPlatform = landedPlat || null;
           if (pr.kind === 'gas') {
             game.props.splice(i, 1);
-            triggerGasExplosion(pr.x, GROUND_Y, pr.owner);
+            triggerGasExplosion(pr.x, pr.y, pr.owner);
             continue;
           }
-          damageTerrainAt(pr.x, 20);
-          damageStallsAt(pr.x, 150, 22);
+          if (landedPlat) damageStallsAt(pr.x, 120, 26);
+          else {
+            damageTerrainAt(pr.x, 20);
+            damageStallsAt(pr.x, 150, 22);
+          }
           if (def.type === 'weapon' && pr.uses > 1 && pr.hp > 20) {
             pr.state = 'ground';
             pr.vx = 0;
@@ -1219,23 +1631,112 @@ import { createScene3D } from './scene3d.js';
         if (pr.x < -80 || pr.x > W + 80) {
           game.props.splice(i, 1);
         }
-      } else if (pr.y < GROUND_Y) {
-        // Falling dropped prop from stall collapse
-        pr.vy += GRAVITY * 0.7 * dt;
-        pr.y += pr.vy * dt;
-        if (pr.y >= GROUND_Y) {
-          pr.y = GROUND_Y;
-          pr.vy = 0;
+      } else {
+        // Grounded / dropped prop platform support check
+        if (pr.onPlatform) {
+          const active = plats.find(p => p.index === pr.onPlatform.index);
+          if (!active) {
+            pr.onPlatform = null;
+            pr.worldZ = 0.2;
+            pr.vy = 90;
+          }
+        }
+        if (!pr.onPlatform && pr.y < GROUND_Y) {
+          const prevY = pr.y;
+          pr.vy += GRAVITY * 0.7 * dt;
+          pr.y += pr.vy * dt;
+          for (const p of plats) {
+            if (pr.x >= p.xMin && pr.x <= p.xMax && prevY <= p.y + 14 && pr.y >= p.y && pr.vy >= 0) {
+              pr.y = p.y;
+              pr.vy = 0;
+              pr.onPlatform = p;
+              pr.worldZ = p.worldZ;
+              break;
+            }
+          }
+          if (!pr.onPlatform && pr.y >= GROUND_Y) {
+            pr.y = GROUND_Y;
+            pr.vy = 0;
+            pr.worldZ = 0.2;
+          }
         }
       }
     }
   }
 
   function updateProjectiles(dt) {
+    const plats = getActivePlatforms();
+
     for (let i = game.projectiles.length - 1; i >= 0; i--) {
       const pr = game.projectiles[i];
-      pr.x += pr.vx * dt;
       pr.life -= dt;
+      const target = pr.owner === game.p1 ? game.cpu : game.p1;
+
+      if (pr.pattern === 'burrow') {
+        pr.phaseTimer -= dt;
+        if (pr.phase === 'burrowing') {
+          const distToTarget = target ? Math.abs(target.x - pr.x) : 999;
+          const steerDir = target ? Math.sign(target.x - pr.x) : Math.sign(pr.vx);
+          if (steerDir !== 0 && distToTarget > 20) {
+            pr.vx = steerDir * pr.speed;
+          }
+          pr.x += pr.vx * dt;
+          if (Math.random() < 0.75) {
+            spawnParticles(pr.x, GROUND_Y - 10, pr.color, 3, 180, 'spark');
+          }
+          if (Math.random() < 0.25) damageTerrainAt(pr.x, 4);
+
+          if (distToTarget <= 36 || pr.phaseTimer <= 0 || pr.x < 100 || pr.x > W - 100) {
+            pr.phase = 'telegraph';
+            pr.phaseTimer = 0.24;
+            pr.vx = 0;
+            addPopup(pr.x, GROUND_Y - 68, '！地面異動', pr.glow, 18);
+          }
+        } else if (pr.phase === 'telegraph') {
+          if (pr.phaseTimer <= 0) {
+            pr.phase = 'erupting';
+            pr.phaseTimer = 0.36;
+            pr.eruptProg = 0;
+            SFX.erupt();
+            game.shake = 11;
+            damageTerrainAt(pr.x, 34);
+            damageStallsAt(pr.x, 145, 32);
+            spawnShockwave(pr.x, GROUND_Y - 12, pr.color, 130);
+            spawnParticles(pr.x, GROUND_Y - 30, pr.glow, 20, 380, 'star');
+          }
+        } else if (pr.phase === 'erupting') {
+          pr.eruptProg = 1 - Math.max(0, pr.phaseTimer / 0.36);
+          if (!pr.hitOnce && target && Math.abs(target.x - pr.x) <= pr.radius + 18 && target.y >= GROUND_Y - 235) {
+            pr.hitOnce = true;
+            if (target.state === 'block' && target.blockStartTimer > 0) {
+              target.blockStartTimer = 0;
+              target.sp = Math.min(target.maxSp, target.sp + 16);
+              target.invuln = 0.28;
+              SFX.parry();
+              spawnShockwave(target.x, target.y - 95, '#fef08a', 165);
+              addPopup(target.x, target.y - 185, '完美彈反！+16氣', '#fef08a', 26);
+            } else {
+              const pushDir = target.x >= pr.x ? 1 : -1;
+              const fakeOwner = { ...pr.owner, facing: pushDir };
+              applyHit(fakeOwner, target, pr.dmg, 210, -470, true, false, 'special');
+            }
+          }
+          if (pr.phaseTimer <= 0) {
+            game.projectiles.splice(i, 1);
+            continue;
+          }
+        }
+        if (pr.life <= 0) game.projectiles.splice(i, 1);
+        continue;
+      }
+
+      // Straight or Parabolic Projectile Movement
+      const prevY = pr.y;
+      pr.x += pr.vx * dt;
+      if (pr.pattern === 'parabolic') {
+        pr.vy += pr.gravity * dt;
+        pr.y += pr.vy * dt;
+      }
 
       if (Math.random() < 0.75) {
         const trailShape = pr.style === 'fortune' || pr.style === 'tariff'
@@ -1258,7 +1759,7 @@ import { createScene3D } from './scene3d.js';
         });
       }
 
-      // Check collision with ground gas cylinders / props
+      // Check collision with ground props / gas
       for (let pi = game.props.length - 1; pi >= 0; pi--) {
         const prop = game.props[pi];
         if (prop.state !== 'ground') continue;
@@ -1281,8 +1782,22 @@ import { createScene3D } from './scene3d.js';
       }
       if (pr.hitOnce) continue;
 
-      const target = pr.owner === game.p1 ? game.cpu : game.p1;
-      if (!pr.hitOnce && Math.abs(pr.x - target.x) < pr.radius + 42 && Math.abs(pr.y - (target.y - 90)) < pr.radius + 70) {
+      // Fighter collision + Just-Guard Projectile Reflect
+      if (target && !pr.hitOnce && Math.abs(pr.x - target.x) < pr.radius + 42 && Math.abs(pr.y - (target.y - 90)) < pr.radius + 70) {
+        if (!pr.isSuper && target.state === 'block' && target.blockStartTimer > 0) {
+          target.blockStartTimer = 0;
+          target.sp = Math.min(target.maxSp, target.sp + 14);
+          pr.owner = target;
+          pr.vx = -pr.vx * 1.15;
+          if (pr.pattern === 'parabolic') pr.vy = -Math.abs(pr.vy || 280);
+          pr.life = 1.6;
+          SFX.parry();
+          game.hitstop = 0.06;
+          spawnShockwave(target.x, target.y - 95, '#fef08a', 155);
+          addPopup(target.x, target.y - 185, '完美彈反！反彈！', '#fef08a', 24);
+          continue;
+        }
+
         pr.hitOnce = true;
         applyHit(
           pr.owner,
@@ -1298,17 +1813,64 @@ import { createScene3D } from './scene3d.js';
         continue;
       }
 
+      // Parabolic surface bounce or splash explosion
+      if (pr.pattern === 'parabolic' && pr.vy > 0) {
+        let hitPlat = null;
+        for (const p of plats) {
+          if (pr.x >= p.xMin && pr.x <= p.xMax && prevY <= p.y + 12 && pr.y >= p.y) {
+            hitPlat = p;
+            break;
+          }
+        }
+        const hitGround = pr.y >= GROUND_Y - 10;
+        if (hitPlat || hitGround) {
+          const surfaceY = hitPlat ? hitPlat.y : GROUND_Y;
+          if (pr.splash > 0) {
+            // Rocket parabolic splash blast!
+            SFX.explosion();
+            game.shake = 12;
+            spawnShockwave(pr.x, surfaceY - 14, pr.color, pr.splash);
+            spawnParticles(pr.x, surfaceY - 22, pr.glow, 18, 320, 'star');
+            if (isUsing3D()) scene3d.spawnExplosion3D(pr.x, surfaceY - 14);
+            if (hitPlat) damageStallsAt(pr.x, 120, 38);
+            else {
+              damageTerrainAt(pr.x, 38);
+              damageStallsAt(pr.x, 150, 24);
+            }
+            if (target && Math.hypot(target.x - pr.x, (target.y - 60) - surfaceY) <= pr.splash) {
+              const pushDir = target.x >= pr.x ? 1 : -1;
+              const fakeOwner = { ...pr.owner, facing: pushDir };
+              applyHit(fakeOwner, target, Math.round(pr.dmg * 0.8), 310, -240, true, false, 'special');
+            }
+            game.projectiles.splice(i, 1);
+            continue;
+          } else if (pr.bouncesLeft > 0) {
+            pr.bouncesLeft--;
+            pr.y = surfaceY - 14;
+            pr.vy = -Math.abs(pr.vy) * 0.72;
+            SFX.block();
+            spawnParticles(pr.x, surfaceY - 8, pr.glow, 8, 180, 'spark');
+            if (hitPlat) damageStallsAt(pr.x, 90, 14);
+            else damageTerrainAt(pr.x, 12);
+          } else {
+            spawnParticles(pr.x, surfaceY - 8, pr.glow, 10, 200, 'paper');
+            game.projectiles.splice(i, 1);
+            continue;
+          }
+        }
+      }
+
       if (pr.life <= 0 || pr.x < -120 || pr.x > W + 120) {
         game.projectiles.splice(i, 1);
       }
     }
 
-    // Projectile clash
+    // Projectile clash (straight/parabolic)
     if (game.projectiles.length >= 2) {
       for (let i = 0; i < game.projectiles.length; i++) {
         for (let j = i + 1; j < game.projectiles.length; j++) {
           const a = game.projectiles[i], b = game.projectiles[j];
-          if (a.owner !== b.owner && Math.abs(a.x - b.x) < a.radius + b.radius) {
+          if (a.owner !== b.owner && a.pattern !== 'burrow' && b.pattern !== 'burrow' && Math.hypot(a.x - b.x, a.y - b.y) < a.radius + b.radius) {
             spawnParticles((a.x + b.x) / 2, (a.y + b.y) / 2, '#ffffff', 18, 300, 'star');
             SFX.block();
             if (!a.isSuper && !b.isSuper) {
@@ -1334,7 +1896,11 @@ import { createScene3D } from './scene3d.js';
       if (b.x > W + 30) b.x = -30;
     }
 
-    if (game.mode === 'title' || game.paused) return;
+    if (game.mode === 'title' || game.paused) {
+      for (const k in keyPressed1) keyPressed1[k] = false;
+      for (const k in keyPressed2) keyPressed2[k] = false;
+      return;
+    }
 
     if (game.cutIn) {
       game.cutIn.timer -= dt;
@@ -1345,6 +1911,8 @@ import { createScene3D } from './scene3d.js';
 
     if (game.hitstop > 0) {
       game.hitstop -= dt;
+      for (const k in keyPressed1) keyPressed1[k] = false;
+      for (const k in keyPressed2) keyPressed2[k] = false;
       return;
     }
 
@@ -1380,8 +1948,10 @@ import { createScene3D } from './scene3d.js';
         game.mode = 'fighting';
         game.bannerText = '';
       }
-      updateFighter(game.p1, game.cpu, dt);
-      updateFighter(game.cpu, game.p1, dt);
+      updateFighter(game.p1, game.cpu, dt, null, null);
+      updateFighter(game.cpu, game.p1, dt, null, null);
+      for (const k in keyPressed1) keyPressed1[k] = false;
+      for (const k in keyPressed2) keyPressed2[k] = false;
       return;
     }
 
@@ -1400,7 +1970,6 @@ import { createScene3D } from './scene3d.js';
         SFX.bell();
       }
 
-      // Periodic prop respawn in street
       game.propSpawnTimer -= dt;
       if (game.propSpawnTimer <= 0) {
         game.propSpawnTimer = 11.0;
@@ -1408,21 +1977,26 @@ import { createScene3D } from './scene3d.js';
           const kinds = ['stool', 'wok', 'signshield', 'papaya', 'snack', 'gas'];
           const kind = kinds[Math.floor(Math.random() * kinds.length)];
           const rx = 200 + Math.random() * (W - 400);
-          const pr = spawnProp(kind, rx, GROUND_Y - 220);
+          const pr = spawnProp(kind, rx, GROUND_Y - 240);
           if (pr) {
             pr.vy = 120;
-            addPopup(rx, GROUND_Y - 190, `空投 ${PROP_DEFS[kind].shortName}！`, PROP_DEFS[kind].ringColor, 20);
+            addPopup(rx, GROUND_Y - 210, `空投 ${PROP_DEFS[kind].shortName}！`, PROP_DEFS[kind].ringColor, 20);
           }
         }
       }
 
-      updateAI(dt);
-      updateFighter(game.p1, game.cpu, dt);
-      updateFighter(game.cpu, game.p1, dt);
+      if (!is2PMode()) {
+        updateAI(dt);
+        updateFighter(game.p1, game.cpu, dt, keys1, keyPressed1);
+        updateFighter(game.cpu, game.p1, dt, null, null);
+      } else {
+        updateFighter(game.p1, game.cpu, dt, keys1, keyPressed1);
+        updateFighter(game.cpu, game.p1, dt, keys2, keyPressed2);
+      }
 
       const sep = game.cpu.x - game.p1.x;
       const minSep = 84;
-      if (Math.abs(sep) < minSep && Math.abs(game.cpu.y - game.p1.y) < 90) {
+      if (Math.abs(sep) < minSep && Math.abs(game.cpu.y - game.p1.y) < 85) {
         const push = (minSep - Math.abs(sep)) * 0.5;
         const dir = sep >= 0 ? 1 : -1;
         game.p1.x = Math.max(85, game.p1.x - dir * push);
@@ -1432,8 +2006,8 @@ import { createScene3D } from './scene3d.js';
       updateProps(dt);
       updateProjectiles(dt);
     } else if (game.mode === 'round_end') {
-      updateFighter(game.p1, game.cpu, dt);
-      updateFighter(game.cpu, game.p1, dt);
+      updateFighter(game.p1, game.cpu, dt, null, null);
+      updateFighter(game.cpu, game.p1, dt, null, null);
       updateProps(dt);
       game.phaseTimer -= dt;
       if (game.phaseTimer <= 0) {
@@ -1446,23 +2020,78 @@ import { createScene3D } from './scene3d.js';
       }
     }
 
-    for (const k in keyPressed) keyPressed[k] = false;
+    for (const k in keyPressed1) keyPressed1[k] = false;
+    for (const k in keyPressed2) keyPressed2[k] = false;
   }
 
   function finishMatch() {
     game.mode = 'match_over';
     const playerWon = game.p1.wins >= roundsToWin;
-    if (playerWon) record.wins++; else record.losses++;
-    saveRecord();
 
-    ui.resultBadge.textContent = playerWon ? 'VICTORY' : 'DEFEAT';
-    ui.resultBadge.className = playerWon
-      ? 'inline-block px-3 py-1 rounded-full text-xs font-black bg-amber-400 text-amber-950 mb-2'
-      : 'inline-block px-3 py-1 rounded-full text-xs font-black bg-rose-500 text-white mb-2';
-    ui.resultTitle.textContent = playerWon ? '大獲全勝！高票當選！' : '惜敗！下次再戰！';
-    ui.resultSub.textContent = playerWon
-      ? `${game.p1.spec.name} 擊敗 ${game.cpu.spec.name}（${DIFF_CONFIG[selectedDiff].label} AI），稱霸${STAGES[selectedStage].shortName}！`
-      : `${game.cpu.spec.name}（${DIFF_CONFIG[selectedDiff].label} AI）暫居上風，再來一場翻盤吧！`;
+    if (is2PMode()) {
+      ui.resultBadge.textContent = playerWon ? '1P VICTORY' : '2P VICTORY';
+      ui.resultBadge.className = 'inline-block px-3 py-1 rounded-full text-xs font-black bg-amber-400 text-amber-950 mb-2';
+      ui.resultTitle.textContent = playerWon ? `1P ${game.p1.spec.name} 獲勝！` : `2P ${game.cpu.spec.name} 獲勝！`;
+      ui.resultSub.textContent = `同鍵盤雙人對決結束（${STAGES[selectedStage].shortName}）！`;
+      if (ui.btnRematch) ui.btnRematch.textContent = '再戰一場！';
+    } else if (isArcadeMode()) {
+      if (playerWon) {
+        record.wins++;
+        record.currentStreak++;
+        record.bestStreak = Math.max(record.bestStreak, record.currentStreak);
+
+        if (arcadeStage < 5) {
+          arcadeCarryHpPct = Math.min(1.0, (game.p1.hp / game.p1.maxHp) + 0.35);
+          arcadeCarryClothTier = Math.max(0, game.p1.clothTier - 1);
+          saveRecord();
+          ui.resultBadge.textContent = `STAGE ${arcadeStage}/5 CLEAR`;
+          ui.resultBadge.className = 'inline-block px-3 py-1 rounded-full text-xs font-black bg-emerald-400 text-emerald-950 mb-2';
+          ui.resultTitle.textContent = `第 ${arcadeStage} 關過關！`;
+          ui.resultSub.textContent = `${game.p1.spec.name} 擊敗 ${game.cpu.spec.name}！下關回復 35% 血量並迎戰更強對手！`;
+          if (ui.btnRematch) ui.btnRematch.textContent = `挑戰第 ${arcadeStage + 1}/5 關 ▶`;
+        } else {
+          if (!record.clearedChars.includes(game.p1.spec.id)) {
+            record.clearedChars.push(game.p1.spec.id);
+          }
+          saveRecord();
+          buildRosterUI();
+          ui.resultBadge.textContent = 'CHAMPION 🏆';
+          ui.resultBadge.className = 'inline-block px-3 py-1 rounded-full text-xs font-black bg-amber-400 text-amber-950 mb-2';
+          ui.resultTitle.textContent = '五關連勝大制霸！';
+          ui.resultSub.textContent = `${game.p1.spec.name} 完成連勝挑戰，獲得角色專屬通關皇冠 👑！`;
+          if (ui.btnRematch) ui.btnRematch.textContent = '重新挑戰 5 關！';
+        }
+      } else {
+        record.losses++;
+        record.currentStreak = 0;
+        saveRecord();
+        ui.resultBadge.textContent = `STOPPED AT STAGE ${arcadeStage}`;
+        ui.resultBadge.className = 'inline-block px-3 py-1 rounded-full text-xs font-black bg-rose-500 text-white mb-2';
+        ui.resultTitle.textContent = `止步第 ${arcadeStage} 關！`;
+        ui.resultSub.textContent = `${game.cpu.spec.name} 守關成功，重整陣腳再戰五關挑戰！`;
+        if (ui.btnRematch) ui.btnRematch.textContent = '從第 1 關重來！';
+      }
+    } else {
+      if (playerWon) {
+        record.wins++;
+        record.currentStreak++;
+        record.bestStreak = Math.max(record.bestStreak, record.currentStreak);
+      } else {
+        record.losses++;
+        record.currentStreak = 0;
+      }
+      saveRecord();
+
+      ui.resultBadge.textContent = playerWon ? 'VICTORY' : 'DEFEAT';
+      ui.resultBadge.className = playerWon
+        ? 'inline-block px-3 py-1 rounded-full text-xs font-black bg-amber-400 text-amber-950 mb-2'
+        : 'inline-block px-3 py-1 rounded-full text-xs font-black bg-rose-500 text-white mb-2';
+      ui.resultTitle.textContent = playerWon ? '大獲全勝！高票當選！' : '惜敗！下次再戰！';
+      ui.resultSub.textContent = playerWon
+        ? `${game.p1.spec.name} 擊敗 ${game.cpu.spec.name}（${DIFF_CONFIG[activeDiff()].label} AI），稱霸${STAGES[selectedStage].shortName}！`
+        : `${game.cpu.spec.name}（${DIFF_CONFIG[activeDiff()].label} AI）暫居上風，再來一場翻盤吧！`;
+      if (ui.btnRematch) ui.btnRematch.textContent = '再戰一場！';
+    }
 
     ui.statCombo.textContent = `${game.stats.maxCombo} HITS`;
     ui.statDmg.textContent = `${game.stats.dmgDealt}`;
@@ -1471,7 +2100,7 @@ import { createScene3D } from './scene3d.js';
   }
 
   // =========================================================================
-  // 6. RENDERING (3D NIGHT MARKET + 2D HUD / FALLBACK)
+  // 6. RENDERING (3D NIGHT MARKET / LEGISLATURE + 2D HUD / FALLBACK)
   // =========================================================================
   function getSpriteCoords(f, nowSec) {
     let row = 0;
@@ -1546,10 +2175,11 @@ import { createScene3D } from './scene3d.js';
     ctx.restore();
 
     if (f.state === 'block') {
+      const parryFlash = f.blockStartTimer > 0;
       ctx.save();
-      ctx.strokeStyle = f.heldProp && f.heldProp.kind === 'signshield' ? '#22d3ee' : '#38bdf8';
-      ctx.fillStyle = 'rgba(56, 189, 248, 0.25)';
-      ctx.lineWidth = 5;
+      ctx.strokeStyle = parryFlash ? '#fef08a' : (f.heldProp && f.heldProp.kind === 'signshield' ? '#22d3ee' : '#38bdf8');
+      ctx.fillStyle = parryFlash ? 'rgba(254, 240, 138, 0.35)' : 'rgba(56, 189, 248, 0.25)';
+      ctx.lineWidth = parryFlash ? 7 : 5;
       ctx.beginPath();
       ctx.ellipse(f.x + f.facing * 42, f.y - 92, 28, 80, 0, 0, Math.PI * 2);
       ctx.fill();
@@ -1560,7 +2190,7 @@ import { createScene3D } from './scene3d.js';
     ctx.save();
     ctx.font = '900 13px "Noto Sans TC", sans-serif';
     ctx.textAlign = 'center';
-    const tag = f.isPlayer ? '▼ 1P' : '▼ CPU';
+    const tag = f.isPlayer ? '▼ 1P' : (is2PMode() ? '▼ 2P' : '▼ CPU');
     ctx.fillStyle = f.isPlayer ? '#fde047' : '#38bdf8';
     ctx.strokeStyle = '#0f172a';
     ctx.lineWidth = 3;
@@ -1569,7 +2199,7 @@ import { createScene3D } from './scene3d.js';
     ctx.restore();
   }
 
-  function drawProps2D(nowSec) {
+  function drawProps2D() {
     for (const pr of game.props) {
       const def = PROP_DEFS[pr.kind];
       ctx.save();
@@ -1591,18 +2221,43 @@ import { createScene3D } from './scene3d.js';
     }
   }
 
-  function drawProjectiles2D(nowSec) {
+  function drawProjectiles2D() {
     for (const pr of game.projectiles) {
       ctx.save();
-      ctx.translate(pr.x, pr.y);
-      const grad = ctx.createRadialGradient(0, 0, 6, 0, 0, pr.radius * 1.4);
-      grad.addColorStop(0, '#ffffff');
-      grad.addColorStop(0.5, pr.glow);
-      grad.addColorStop(1, 'rgba(0,0,0,0)');
-      ctx.fillStyle = grad;
-      ctx.beginPath();
-      ctx.arc(0, 0, pr.radius * 1.4, 0, Math.PI * 2);
-      ctx.fill();
+      if (pr.pattern === 'burrow') {
+        if (pr.phase === 'burrowing') {
+          ctx.fillStyle = pr.color;
+          ctx.beginPath();
+          ctx.ellipse(pr.x, GROUND_Y - 6, 36, 14, 0, 0, Math.PI * 2);
+          ctx.fill();
+        } else if (pr.phase === 'telegraph') {
+          ctx.strokeStyle = '#fde047';
+          ctx.lineWidth = 4;
+          ctx.beginPath();
+          ctx.ellipse(pr.x, GROUND_Y - 4, 48, 16, 0, 0, Math.PI * 2);
+          ctx.stroke();
+        } else {
+          const h = 230 * (0.2 + 0.8 * (pr.eruptProg || 1));
+          const grad = ctx.createLinearGradient(pr.x, GROUND_Y - h, pr.x, GROUND_Y);
+          grad.addColorStop(0, pr.glow);
+          grad.addColorStop(1, pr.color);
+          ctx.fillStyle = grad;
+          ctx.fillRect(pr.x - 42, GROUND_Y - h, 84, h);
+        }
+      } else {
+        ctx.translate(pr.x, pr.y);
+        if (pr.pattern === 'parabolic') {
+          ctx.rotate(Math.atan2(pr.vy, pr.vx));
+        }
+        const grad = ctx.createRadialGradient(0, 0, 6, 0, 0, pr.radius * 1.4);
+        grad.addColorStop(0, '#ffffff');
+        grad.addColorStop(0.5, pr.glow);
+        grad.addColorStop(1, 'rgba(0,0,0,0)');
+        ctx.fillStyle = grad;
+        ctx.beginPath();
+        ctx.arc(0, 0, pr.radius * 1.4, 0, Math.PI * 2);
+        ctx.fill();
+      }
       ctx.restore();
     }
   }
@@ -1610,16 +2265,15 @@ import { createScene3D } from './scene3d.js';
   function drawProjectedLabelsAndPrompts() {
     const use3D = isUsing3D();
 
-    // Overhead 1P / CPU tags in 3D space + Pickup [E] prompts above nearby props
     if (use3D) {
       for (const f of [game.p1, game.cpu]) {
         if (!f) continue;
-        const pos = scene3d.projectToScreen(f.x, f.y - 188, f.isPlayer ? 0.08 : 0);
+        const pos = scene3d.projectToScreen(f.x, f.y - 188, f._worldZ ?? 0.05);
         if (pos.visible) {
           ctx.save();
           ctx.font = '900 14px "Noto Sans TC", sans-serif';
           ctx.textAlign = 'center';
-          const tag = f.isPlayer ? '▼ 1P' : '▼ CPU';
+          const tag = f.isPlayer ? '▼ 1P' : (is2PMode() ? '▼ 2P' : '▼ CPU');
           ctx.fillStyle = f.isPlayer ? '#fde047' : '#38bdf8';
           ctx.strokeStyle = '#0f172a';
           ctx.lineWidth = 4;
@@ -1630,21 +2284,23 @@ import { createScene3D } from './scene3d.js';
       }
     }
 
-    // Floating [E] prompt over nearby ground props
     for (const pr of game.props) {
       if (pr.state !== 'ground') continue;
-      const nearP1 = game.p1 && !game.p1.heldProp && Math.abs(pr.x - game.p1.x) <= 95;
+      const nearP1 = game.p1 && !game.p1.heldProp && Math.abs(pr.x - game.p1.x) <= 95 && Math.abs(pr.y - game.p1.y) <= 95;
+      const nearP2 = is2PMode() && game.cpu && !game.cpu.heldProp && Math.abs(pr.x - game.cpu.x) <= 95 && Math.abs(pr.y - game.cpu.y) <= 95;
+      const nearAny = nearP1 || nearP2;
       const def = PROP_DEFS[pr.kind];
-      const pt = use3D ? scene3d.projectToScreen(pr.x, pr.y - 78, 0.2) : { x: pr.x, y: pr.y - 74, visible: true };
+      const pt = use3D ? scene3d.projectToScreen(pr.x, pr.y - 78, pr.worldZ ?? 0.2) : { x: pr.x, y: pr.y - 74, visible: true };
       if (!pt.visible) continue;
-      if (nearP1 || pr.kind === 'gas' || def.type === 'heal') {
+      if (nearAny || pr.kind === 'gas' || def.type === 'heal') {
         ctx.save();
-        ctx.font = nearP1 ? '900 14px "Noto Sans TC", sans-serif' : '800 11px "Noto Sans TC", sans-serif';
+        ctx.font = nearAny ? '900 14px "Noto Sans TC", sans-serif' : '800 11px "Noto Sans TC", sans-serif';
         ctx.textAlign = 'center';
-        const txt = nearP1 ? `[E] ${def.name}` : def.shortName;
+        const keyHint = nearP2 && !nearP1 ? '[O]' : '[E]';
+        const txt = nearAny ? `${keyHint} ${def.name}` : def.shortName;
         ctx.lineWidth = 4;
         ctx.strokeStyle = '#0f172a';
-        ctx.fillStyle = nearP1 ? '#fde047' : def.ringColor;
+        ctx.fillStyle = nearAny ? '#fde047' : def.ringColor;
         ctx.strokeText(txt, pt.x, pt.y);
         ctx.fillText(txt, pt.x, pt.y);
         ctx.restore();
@@ -1727,17 +2383,19 @@ import { createScene3D } from './scene3d.js';
 
     ctx.textAlign = 'left';
     ctx.fillStyle = '#fef08a';
-    const p1Label = `1P ${p1.spec.name}${p1.sp >= 100 ? '  ★奧義就緒 [U]' : ''}`;
+    const superHint1 = is2PMode() ? '[T]' : '[U]';
+    const p1Label = `1P ${p1.spec.name}${p1.sp >= 100 ? ` ★奧義就緒 ${superHint1}` : ''}`;
     ctx.strokeText(p1Label, 72, topY + 67);
     ctx.fillText(p1Label, 72, topY + 67);
 
     ctx.textAlign = 'right';
     ctx.fillStyle = '#a7f3d0';
-    const cpuLabel = `CPU (${DIFF_CONFIG[selectedDiff].label}) ${cpu.spec.name}`;
+    const cpuLabel = is2PMode()
+      ? `2P ${cpu.spec.name}${cpu.sp >= 100 ? ' ★奧義就緒 [U]' : ''}`
+      : `CPU (${DIFF_CONFIG[activeDiff()].label}) ${cpu.spec.name}`;
     ctx.strokeText(cpuLabel, W - 72, topY + 67);
     ctx.fillText(cpuLabel, W - 72, topY + 67);
 
-    // Clothing durability + held prop badges under names
     ctx.font = '800 12px "Noto Sans TC", sans-serif';
     ctx.lineWidth = 3;
 
@@ -1753,16 +2411,13 @@ import { createScene3D } from './scene3d.js';
     ctx.fillText(p1Sub, 72, topY + 87);
 
     const cpuCloth = CLOTH_TIER_LABELS[cpu.clothTier];
-    const cpuHeld = cpu.heldProp
-      ? ` ｜ 持有：${PROP_DEFS[cpu.heldProp.kind].shortName}`
-      : '';
+    const cpuHeld = cpu.heldProp ? ` ｜ 持有：${PROP_DEFS[cpu.heldProp.kind].shortName}` : '';
     const cpuSub = `${cpuCloth.label}${cpuHeld}`;
     ctx.textAlign = 'right';
     ctx.fillStyle = cpuCloth.color;
     ctx.strokeText(cpuSub, W - 72, topY + 87);
     ctx.fillText(cpuSub, W - 72, topY + 87);
 
-    // Win pips
     for (let i = 0; i < roundsToWin; i++) {
       ctx.beginPath();
       ctx.arc(510 - i * 24, topY + 42, 8, 0, Math.PI * 2);
@@ -1781,12 +2436,11 @@ import { createScene3D } from './scene3d.js';
       ctx.stroke();
     }
 
-    // Center Timer Box
     ctx.fillStyle = 'rgba(15, 23, 42, 0.9)';
     ctx.strokeStyle = '#fbbf24';
     ctx.lineWidth = 3;
     ctx.beginPath();
-    ctx.roundRect(W / 2 - 44, 14, 88, 62, 12);
+    ctx.roundRect(W / 2 - 48, 14, 96, 62, 12);
     ctx.fill();
     ctx.stroke();
 
@@ -1796,9 +2450,8 @@ import { createScene3D } from './scene3d.js';
     ctx.fillText(String(Math.ceil(game.timer)).padStart(2, '0'), W / 2, 54);
     ctx.font = '800 11px "Noto Sans TC", sans-serif';
     ctx.fillStyle = '#cbd5e1';
-    ctx.fillText(`ROUND ${game.round}`, W / 2, 70);
+    ctx.fillText(isArcadeMode() ? `第 ${arcadeStage}/5 關` : `ROUND ${game.round}`, W / 2, 70);
 
-    // Combo Counter
     if (p1.comboCount >= 2) {
       ctx.textAlign = 'left';
       ctx.font = '900 36px "Inter", "Noto Sans TC", sans-serif';
@@ -1869,20 +2522,18 @@ import { createScene3D } from './scene3d.js';
         ctx.strokeRect(-12, -16, 24, 32);
         ctx.restore();
       }
-      drawProps2D(nowSec);
+      drawProps2D();
       if (game.cpu) drawFighter2D(game.cpu, nowSec);
       if (game.p1) drawFighter2D(game.p1, nowSec);
-      drawProjectiles2D(nowSec);
+      drawProjectiles2D();
       ctx.restore();
     }
 
-    // Super flash dim
     if (game.cutIn) {
       ctx.fillStyle = 'rgba(15, 23, 42, 0.36)';
       ctx.fillRect(0, 0, W, H);
     }
 
-    // 2D overlay shockwaves & particles (work smoothly in both 2D & 3D)
     for (const sw of game.shockwaves) {
       const pt = use3D ? scene3d.projectToScreen(sw.x, sw.y, 0.25) : { x: sw.x, y: sw.y, visible: true };
       if (!pt.visible) continue;
@@ -1910,7 +2561,6 @@ import { createScene3D } from './scene3d.js';
 
     drawProjectedLabelsAndPrompts();
 
-    // Floating Damage / Callout Popups
     for (const pop of game.popups) {
       const pt = use3D ? scene3d.projectToScreen(pop.x, pop.y, 0.25) : { x: pop.x, y: pop.y, visible: true };
       if (!pt.visible) continue;
@@ -1982,7 +2632,7 @@ import { createScene3D } from './scene3d.js';
   }
 
   // =========================================================================
-  // 7. ROSTER UI BUILDER, INPUT & EVENT BINDINGS
+  // 7. ROSTER UI BUILDER, DUAL-KEYBOARD INPUT & MODE BINDINGS
   // =========================================================================
   function drawFighterPortrait(canvasEl, spec) {
     const img = document.getElementById(spec.sheetId);
@@ -2023,7 +2673,7 @@ import { createScene3D } from './scene3d.js';
       }
     });
 
-    ui.charStatsBadge.textContent = `HP ${spec.hp} ・ 速度 ${spec.speed} ・ ${spec.heavyName} / ${spec.specialName}`;
+    ui.charStatsBadge.textContent = `HP ${spec.hp} ・ 氣功[${spec.projLabel}] ・ ${spec.heavyName} / ${spec.specialName}`;
     ui.charDesc.innerHTML = `<strong style="color:${spec.accentLight}">${spec.name}（${spec.title}）</strong>：${spec.desc} <span class="text-slate-400">｜ 奧義：${spec.superName}</span>`;
   }
 
@@ -2031,39 +2681,54 @@ import { createScene3D } from './scene3d.js';
     ui.charGrid.innerHTML = '';
     ui.helpRosterList.innerHTML = '';
 
+    // Rebuild cpuSelect cleanly keeping 'random' option
+    const prevCpu = ui.cpuSelect.value || 'random';
+    ui.cpuSelect.innerHTML = '<option value="random">🎲 隨機挑選對手</option>';
+
     ROSTER_ORDER.forEach((id) => {
       const spec = ROSTER[id];
+      const crowned = record.clearedChars.includes(id);
+
       const btn = document.createElement('button');
       btn.type = 'button';
       btn.id = `pick-${id}`;
       btn.dataset.char = id;
-      btn.className = 'char-pick flex items-center gap-1.5 px-1.5 py-1 rounded-lg border-2 border-slate-700 bg-slate-900 text-slate-300 hover:bg-slate-800 transition cursor-pointer';
+      btn.className = 'char-pick relative flex items-center gap-1.5 px-1.5 py-1 rounded-lg border-2 border-slate-700 bg-slate-900 text-slate-300 hover:bg-slate-800 transition cursor-pointer';
 
       const pCanvas = document.createElement('canvas');
       pCanvas.width = 48;
       pCanvas.height = 48;
       pCanvas.dataset.portrait = id;
-      pCanvas.className = 'w-7 h-7 sm:w-9 sm:h-9 shrink-0 rounded bg-slate-800/90 border border-slate-700';
+      pCanvas.className = 'w-7 h-7 sm:w-8 sm:h-8 shrink-0 rounded bg-slate-800/90 border border-slate-700';
 
       const labelWrap = document.createElement('div');
       labelWrap.className = 'min-w-0 text-left';
-      labelWrap.innerHTML = `<div class="text-[10px] sm:text-[11px] font-black leading-tight truncate">${spec.name}</div><div class="text-[9px] text-slate-400 truncate hidden sm:block">${spec.title}</div>`;
+      labelWrap.innerHTML = `<div class="text-[10px] sm:text-[11px] font-black leading-tight truncate">${spec.name}</div><div class="text-[9px] text-slate-400 truncate hidden sm:block">${spec.projLabel}</div>`;
 
       btn.appendChild(pCanvas);
       btn.appendChild(labelWrap);
+      if (crowned) {
+        const cr = document.createElement('span');
+        cr.className = 'absolute -top-1 -right-1 text-[10px] leading-none';
+        cr.title = '連勝闖關通關冠軍';
+        cr.textContent = '👑';
+        btn.appendChild(cr);
+      }
       btn.addEventListener('click', () => selectChar(id, true));
       ui.charGrid.appendChild(btn);
 
       const opt = document.createElement('option');
       opt.value = id;
-      opt.textContent = `${spec.name}（${spec.title}）`;
+      opt.textContent = `${spec.name}（${spec.projLabel}）`;
       ui.cpuSelect.appendChild(opt);
 
       const row = document.createElement('div');
       row.className = 'bg-slate-900/90 border border-slate-800 rounded-lg p-2';
-      row.innerHTML = `<div><strong style="color:${spec.accentLight}">${spec.name}</strong> <span class="text-[11px] text-slate-400">(HP ${spec.hp})</span></div><div class="text-[11px] text-slate-300 mt-0.5">重擊「${spec.heavyName.replace('！', '')}」・氣功「${spec.specialName.replace('！', '')}」・奧義「${spec.superName.replace('！', '')}」</div>`;
+      row.innerHTML = `<div><strong style="color:${spec.accentLight}">${spec.name}</strong> <span class="text-[11px] text-slate-400">(HP ${spec.hp}・${spec.projLabel})</span></div><div class="text-[11px] text-slate-300 mt-0.5">重擊「${spec.heavyName.replace('！', '')}」・氣功「${spec.specialName.replace('！', '')}」・奧義「${spec.superName.replace('！', '')}」</div>`;
       ui.helpRosterList.appendChild(row);
     });
+
+    ui.cpuSelect.value = prevCpu;
 
     ROSTER_ORDER.forEach((id) => {
       const img = document.getElementById(ROSTER[id].sheetId);
@@ -2076,18 +2741,72 @@ import { createScene3D } from './scene3d.js';
     refreshAllPortraits();
   }
 
-  function mapKey(e) {
+  function syncModeUI() {
+    const modeInfo = GAME_MODES[selectedMode];
+    if (ui.modeHeaderBadge && modeInfo) ui.modeHeaderBadge.textContent = modeInfo.label;
+    if (ui.modeDesc && modeInfo) ui.modeDesc.textContent = modeInfo.desc;
+
+    document.querySelectorAll('.mode-pick').forEach((b) => {
+      b.className = b.dataset.mode === selectedMode
+        ? 'mode-pick px-2 py-1 rounded-lg text-[11px] font-black border-2 border-amber-400 bg-amber-500/20 text-amber-200 transition'
+        : 'mode-pick px-2 py-1 rounded-lg text-[11px] font-black border-2 border-slate-700 bg-slate-800 text-slate-300 transition';
+    });
+
+    if (ui.opponentLabel) {
+      ui.opponentLabel.textContent = is2PMode()
+        ? '2P 對手角色選擇 (同鍵盤)'
+        : isArcadeMode()
+        ? '闖關 5 戰連勝挑戰'
+        : '電腦對手選擇 (CPU)';
+    }
+    if (ui.cpuSelect) ui.cpuSelect.disabled = isArcadeMode();
+    if (ui.diffCard) ui.diffCard.classList.toggle('opacity-45', is2PMode() || isArcadeMode());
+    if (ui.roundsCard) ui.roundsCard.classList.toggle('opacity-45', isArcadeMode());
+    if (ui.p2Hint) ui.p2Hint.classList.toggle('hidden', !is2PMode());
+  }
+
+  function mapKeyboardEvent(e) {
+    const code = e.code;
     const k = e.key.toLowerCase();
-    if (k === 'a' || e.key === 'ArrowLeft') return 'left';
-    if (k === 'd' || e.key === 'ArrowRight') return 'right';
-    if (k === 'w' || e.key === 'ArrowUp' || e.code === 'Space') return 'up';
-    if (k === 's' || e.key === 'ArrowDown') return 'down';
-    if (k === 'j') return 'light';
-    if (k === 'k') return 'heavy';
-    if (k === 'l') return 'special';
-    if (k === 'u') return 'super';
-    if (k === 'e') return 'useProp';
-    if (e.key === 'Shift') return 'dash';
+
+    if (!is2PMode()) {
+      let action = null;
+      if (k === 'a' || e.key === 'ArrowLeft') action = 'left';
+      else if (k === 'd' || e.key === 'ArrowRight') action = 'right';
+      else if (k === 'w' || e.key === 'ArrowUp' || code === 'Space') action = 'up';
+      else if (k === 's' || e.key === 'ArrowDown') action = 'down';
+      else if (k === 'j') action = 'light';
+      else if (k === 'k') action = 'heavy';
+      else if (k === 'l') action = 'special';
+      else if (k === 'u') action = 'super';
+      else if (k === 'e') action = 'useProp';
+      else if (e.key === 'Shift') action = 'dash';
+      return action ? { player: 1, action } : null;
+    }
+
+    // 1P vs 2P Split Keyboard Bindings
+    if (code === 'KeyA') return { player: 1, action: 'left' };
+    if (code === 'KeyD') return { player: 1, action: 'right' };
+    if (code === 'KeyW') return { player: 1, action: 'up' };
+    if (code === 'KeyS') return { player: 1, action: 'down' };
+    if (code === 'KeyF') return { player: 1, action: 'light' };
+    if (code === 'KeyG') return { player: 1, action: 'heavy' };
+    if (code === 'KeyH') return { player: 1, action: 'special' };
+    if (code === 'KeyT') return { player: 1, action: 'super' };
+    if (code === 'KeyE') return { player: 1, action: 'useProp' };
+    if (code === 'ShiftLeft' || code === 'KeyQ') return { player: 1, action: 'dash' };
+
+    if (code === 'ArrowLeft') return { player: 2, action: 'left' };
+    if (code === 'ArrowRight') return { player: 2, action: 'right' };
+    if (code === 'ArrowUp') return { player: 2, action: 'up' };
+    if (code === 'ArrowDown') return { player: 2, action: 'down' };
+    if (code === 'KeyJ' || code === 'Numpad1') return { player: 2, action: 'light' };
+    if (code === 'KeyK' || code === 'Numpad2') return { player: 2, action: 'heavy' };
+    if (code === 'KeyL' || code === 'Numpad3') return { player: 2, action: 'special' };
+    if (code === 'KeyU' || code === 'Numpad4' || code === 'Numpad5') return { player: 2, action: 'super' };
+    if (code === 'KeyO' || code === 'Numpad6' || code === 'Enter') return { player: 2, action: 'useProp' };
+    if (code === 'ShiftRight' || code === 'Numpad0' || code === 'Slash') return { player: 2, action: 'dash' };
+
     return null;
   }
 
@@ -2105,18 +2824,22 @@ import { createScene3D } from './scene3d.js';
       startMatch();
       return;
     }
-    const action = mapKey(e);
-    if (!action) return;
+    const mapped = mapKeyboardEvent(e);
+    if (!mapped) return;
     if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space'].includes(e.code) || e.key === ' ') {
       e.preventDefault();
     }
-    if (!keys[action] && action in keyPressed) keyPressed[action] = true;
-    keys[action] = true;
+    const kBuf = mapped.player === 1 ? keys1 : keys2;
+    const pBuf = mapped.player === 1 ? keyPressed1 : keyPressed2;
+    if (!kBuf[mapped.action] && mapped.action in pBuf) pBuf[mapped.action] = true;
+    kBuf[mapped.action] = true;
   });
 
   window.addEventListener('keyup', (e) => {
-    const action = mapKey(e);
-    if (action) keys[action] = false;
+    const mapped = mapKeyboardEvent(e);
+    if (!mapped) return;
+    const kBuf = mapped.player === 1 ? keys1 : keys2;
+    kBuf[mapped.action] = false;
   });
 
   document.querySelectorAll('#controls-bar [data-key]').forEach((btn) => {
@@ -2124,13 +2847,13 @@ import { createScene3D } from './scene3d.js';
     const press = (ev) => {
       ev.preventDefault();
       btn.classList.add('active');
-      if (!keys[action] && action in keyPressed) keyPressed[action] = true;
-      keys[action] = true;
+      if (!keys1[action] && action in keyPressed1) keyPressed1[action] = true;
+      keys1[action] = true;
     };
     const release = (ev) => {
       ev.preventDefault();
       btn.classList.remove('active');
-      keys[action] = false;
+      keys1[action] = false;
     };
     btn.addEventListener('pointerdown', press);
     btn.addEventListener('pointerup', release);
@@ -2151,7 +2874,14 @@ import { createScene3D } from './scene3d.js';
     selectedCpu = e.target.value;
   });
 
-  // Stage selection
+  document.querySelectorAll('.mode-pick').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      SFX.click();
+      selectedMode = btn.dataset.mode;
+      syncModeUI();
+    });
+  });
+
   document.querySelectorAll('.stage-pick').forEach((btn) => {
     btn.addEventListener('click', () => {
       SFX.click();
@@ -2167,7 +2897,6 @@ import { createScene3D } from './scene3d.js';
     });
   });
 
-  // Difficulty selection
   document.querySelectorAll('.diff-pick').forEach((btn) => {
     btn.addEventListener('click', () => {
       SFX.click();
@@ -2181,7 +2910,6 @@ import { createScene3D } from './scene3d.js';
     });
   });
 
-  // Rounds selection
   document.querySelectorAll('.round-pick').forEach((btn) => {
     btn.addEventListener('click', () => {
       SFX.click();
@@ -2194,8 +2922,30 @@ import { createScene3D } from './scene3d.js';
     });
   });
 
+  if (ui.btnTogglePad && ui.controlsBar) {
+    ui.btnTogglePad.addEventListener('click', () => {
+      SFX.click();
+      const hidden = ui.controlsBar.classList.toggle('hidden');
+      document.body.classList.toggle('pad-hidden', hidden);
+      ui.btnTogglePad.textContent = hidden ? '按鍵：關' : '按鍵：開';
+    });
+  }
+
   document.getElementById('btn-start').addEventListener('click', startMatch);
-  document.getElementById('btn-rematch').addEventListener('click', startMatch);
+  document.getElementById('btn-rematch').addEventListener('click', () => {
+    if (isArcadeMode()) {
+      const playerWon = game.p1 && game.p1.wins >= roundsToWin;
+      if (playerWon && arcadeStage < 5) {
+        SFX.click();
+        arcadeStage++;
+        beginCurrentStageMatch();
+      } else {
+        startMatch();
+      }
+    } else {
+      startMatch();
+    }
+  });
   document.getElementById('btn-pause-restart').addEventListener('click', startMatch);
   document.getElementById('btn-resume').addEventListener('click', togglePause);
   ui.btnPause.addEventListener('click', togglePause);
@@ -2222,7 +2972,7 @@ import { createScene3D } from './scene3d.js';
       appBadge.textContent = APP_VERSION;
       appBadge.title = `發佈日期：${BUILD_DATE}`;
     }
-    if (titleBadge) titleBadge.textContent = `WEB ARCADE EDITION ${APP_VERSION} ・ 2D角色 × 3D六合夜市`;
+    if (titleBadge) titleBadge.textContent = `WEB ARCADE EDITION ${APP_VERSION} ・ 2D×3D 雙舞台・高台・拋物／遁地`;
     if (helpBadge) helpBadge.textContent = APP_VERSION;
   }
 
@@ -2231,28 +2981,33 @@ import { createScene3D } from './scene3d.js';
     getRosterOrder: () => ROSTER_ORDER.slice(),
     getState: () => ({
       version: APP_VERSION,
+      gameMode: selectedMode,
+      arcadeStage,
+      diff: activeDiff(),
       stage: selectedStage,
       is3d: isUsing3D(),
       mode: game.mode,
       round: game.round,
+      platforms: getActivePlatforms(),
+      record,
       p1: game.p1 ? {
         id: game.p1.spec.id, hp: game.p1.hp, maxHp: game.p1.maxHp, sp: Math.round(game.p1.sp),
-        x: Math.round(game.p1.x), state: game.p1.state, invuln: +game.p1.invuln.toFixed(2),
-        lightCd: +game.p1.lightCd.toFixed(2), clothTier: game.p1.clothTier, clothHp: game.p1.clothHp,
+        x: Math.round(game.p1.x), y: Math.round(game.p1.y), onPlatform: game.p1.onPlatform ? game.p1.onPlatform.index : null,
+        state: game.p1.state, invuln: +game.p1.invuln.toFixed(2),
+        lightCd: +game.p1.lightCd.toFixed(2), clothTier: game.p1.clothTier,
         heldProp: game.p1.heldProp ? game.p1.heldProp.kind : null
       } : null,
       cpu: game.cpu ? {
         id: game.cpu.spec.id, hp: game.cpu.hp, maxHp: game.cpu.maxHp, sp: Math.round(game.cpu.sp),
-        x: Math.round(game.cpu.x), state: game.cpu.state, invuln: +game.cpu.invuln.toFixed(2),
+        x: Math.round(game.cpu.x), y: Math.round(game.cpu.y), onPlatform: game.cpu.onPlatform ? game.cpu.onPlatform.index : null,
+        state: game.cpu.state, invuln: +game.cpu.invuln.toFixed(2),
         hitCombo: game.cpu.hitCombo, lightHitCount: game.cpu.lightHitCount,
-        clothTier: game.cpu.clothTier, clothHp: game.cpu.clothHp,
-        heldProp: game.cpu.heldProp ? game.cpu.heldProp.kind : null
+        clothTier: game.cpu.clothTier, heldProp: game.cpu.heldProp ? game.cpu.heldProp.kind : null
       } : null,
-      props: game.props.map(p => ({ id: p.id, kind: p.kind, x: Math.round(p.x), state: p.state })),
+      props: game.props.map(p => ({ id: p.id, kind: p.kind, x: Math.round(p.x), y: Math.round(p.y), state: p.state })),
       stalls: scene3d ? scene3d.getStallSummary() : [],
       terrain: scene3d ? scene3d.getTerrainSummary() : [],
-      popups: game.popups.map(p => p.text),
-      projectiles: game.projectiles.length
+      projectiles: game.projectiles.map(p => ({ id: p.id, pattern: p.pattern, phase: p.phase || null, x: Math.round(p.x), y: Math.round(p.y) }))
     })
   };
 
@@ -2260,6 +3015,7 @@ import { createScene3D } from './scene3d.js';
     syncVersionBadges();
     saveRecord();
     buildRosterUI();
+    syncModeUI();
     resizeCanvas();
     if (game.rafId) cancelAnimationFrame(game.rafId);
     game.rafId = requestAnimationFrame(loop);

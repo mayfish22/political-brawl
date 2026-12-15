@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-  <title>政壇大亂鬥 — 六合夜市 3D × 投開票所對決 (1P VS PC)</title>
+  <title>政壇大亂鬥 — 六合夜市 × 立法院 3D 雙人闖關 (v3.2.0)</title>
   <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'><rect width='64' height='64' rx='14' fill='%230f172a'/><text x='50%25' y='54%25' dominant-baseline='middle' text-anchor='middle' font-size='40'>🏮</text></svg>" />
   <script src="https://cdn.tailwindcss.com/3.4.17"></script>
   <style>
@@ -15,41 +15,45 @@
       background: radial-gradient(circle at top, #1e293b 0%, #0b1120 75%);
       color: #f8fafc;
       font-family: 'Noto Sans TC', 'Inter', system-ui, sans-serif;
-      overflow-x: hidden;
+    }
+
+    body {
+      height: 100dvh;
+      overflow: hidden;
     }
 
     .arcade-btn {
       background: linear-gradient(180deg, #3b82f6 0%, #1d4ed8 55%, #1e3a8a 100%);
       border: 3px solid #93c5fd;
-      box-shadow: 0 4px 0 #172554, 0 6px 14px rgba(0, 0, 0, 0.45), inset 0 1px 0 rgba(255,255,255,0.4);
+      box-shadow: 0 3px 0 #172554, 0 5px 12px rgba(0, 0, 0, 0.45), inset 0 1px 0 rgba(255,255,255,0.4);
       transition: transform 0.08s ease, box-shadow 0.08s ease, filter 0.12s ease;
     }
     .arcade-btn:hover { filter: brightness(1.12); transform: translateY(-1px); }
-    .arcade-btn:active { transform: translateY(3px); box-shadow: 0 1px 0 #172554, 0 2px 6px rgba(0,0,0,0.4); }
+    .arcade-btn:active { transform: translateY(2px); box-shadow: 0 1px 0 #172554; }
 
     .arcade-btn-gold {
       background: linear-gradient(180deg, #fde047 0%, #f59e0b 55%, #b45309 100%);
       border: 3px solid #fef08a;
       color: #451a03;
-      box-shadow: 0 4px 0 #78350f, 0 8px 20px rgba(245, 158, 11, 0.4), inset 0 2px 0 rgba(255,255,255,0.65);
+      box-shadow: 0 3px 0 #78350f, 0 6px 16px rgba(245, 158, 11, 0.4), inset 0 2px 0 rgba(255,255,255,0.65);
       transition: transform 0.08s ease, box-shadow 0.08s ease, filter 0.12s ease;
     }
     .arcade-btn-gold:hover { filter: brightness(1.08); transform: translateY(-1px); }
-    .arcade-btn-gold:active { transform: translateY(3px); box-shadow: 0 1px 0 #78350f; }
+    .arcade-btn-gold:active { transform: translateY(2px); box-shadow: 0 1px 0 #78350f; }
 
     .arcade-btn-red {
       background: linear-gradient(180deg, #f87171 0%, #dc2626 55%, #991b1b 100%);
       border: 3px solid #fecaca;
       color: #fff;
-      box-shadow: 0 4px 0 #7f1d1d, 0 6px 14px rgba(220, 38, 38, 0.4);
+      box-shadow: 0 3px 0 #7f1d1d, 0 5px 12px rgba(220, 38, 38, 0.4);
       transition: transform 0.08s ease, box-shadow 0.08s ease;
     }
-    .arcade-btn-red:active { transform: translateY(3px); box-shadow: 0 1px 0 #7f1d1d; }
+    .arcade-btn-red:active { transform: translateY(2px); box-shadow: 0 1px 0 #7f1d1d; }
 
     .pad-btn {
       background: linear-gradient(180deg, #334155 0%, #1e293b 100%);
       border: 2px solid #64748b;
-      box-shadow: 0 3px 0 #0f172a;
+      box-shadow: 0 2px 0 #0f172a;
       touch-action: manipulation;
     }
     .pad-btn.active, .pad-btn:active {
@@ -65,14 +69,31 @@
         0 4px 10px rgba(0,0,0,0.65);
     }
 
+    /* Viewport-height aware 16:9 stage: top bar + stage + controls fit together without scroll */
     .stage-wrap {
       aspect-ratio: 16 / 9;
-      width: 100%;
-      max-width: 1120px;
+      width: min(100%, 1160px, calc((100dvh - var(--chrome-h, 114px)) * 16 / 9));
+      max-height: calc(100dvh - var(--chrome-h, 114px));
+    }
+    body.pad-hidden .stage-wrap {
+      --chrome-h: 56px;
+    }
+
+    @media (max-width: 640px) {
+      .stage-wrap {
+        --chrome-h: 152px;
+      }
+      body.pad-hidden .stage-wrap {
+        --chrome-h: 54px;
+      }
+    }
+
+    @media (max-height: 520px) {
+      body { height: auto; min-height: 100dvh; overflow-y: auto; }
     }
   </style>
 </head>
-<body class="min-h-screen flex flex-col items-center justify-center p-2 sm:p-3">
+<body class="flex flex-col items-center justify-center p-1 sm:p-2">
 
   <!-- Hidden preloaded image elements from ./assets/ -->
   <div class="hidden" aria-hidden="true">
@@ -91,92 +112,112 @@
   </div>
 
   <!-- Main Arcade Frame -->
-  <div class="w-full max-w-[1120px] flex flex-col gap-2">
+  <div class="w-full max-w-[1160px] flex flex-col gap-1.5">
 
     <!-- Top Compact Utility Header -->
-    <div class="flex items-center justify-between px-2 py-1 bg-slate-900/80 border border-slate-700/80 rounded-xl backdrop-blur">
-      <div class="flex items-center gap-2 min-w-0">
-        <span class="px-2 py-0.5 text-xs font-black tracking-wider rounded bg-amber-400 text-amber-950 shrink-0">1P VS PC</span>
-        <h1 class="text-sm sm:text-base font-black tracking-wide text-amber-300 truncate">政壇大亂鬥：六合夜市 3D × 投開票所</h1>
-        <span id="app-version-badge" class="px-2 py-0.5 text-[11px] font-mono font-bold tracking-wide rounded bg-slate-800 border border-amber-400/50 text-amber-200 shrink-0" title="發佈日期：2026-12-15">v3.0.0</span>
+    <div class="flex items-center justify-between px-2 py-1 bg-slate-900/85 border border-slate-700/80 rounded-xl backdrop-blur shrink-0">
+      <div class="flex items-center gap-1.5 sm:gap-2 min-w-0">
+        <span id="mode-header-badge" class="px-2 py-0.5 text-[11px] font-black tracking-wider rounded bg-amber-400 text-amber-950 shrink-0">1P VS PC</span>
+        <h1 class="text-xs sm:text-sm font-black tracking-wide text-amber-300 truncate">政壇大亂鬥：六合夜市 × 立法院 3D</h1>
+        <span id="app-version-badge" class="px-1.5 py-0.5 text-[11px] font-mono font-bold tracking-wide rounded bg-slate-800 border border-amber-400/50 text-amber-200 shrink-0" title="發佈日期：2026-12-15">v3.2.0</span>
       </div>
-      <div class="flex items-center gap-1.5 sm:gap-2 shrink-0">
-        <button id="btn-help" type="button" class="px-2.5 py-1 text-xs font-bold rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-600 text-slate-200 transition">
+      <div class="flex items-center gap-1 sm:gap-1.5 shrink-0">
+        <button id="btn-help" type="button" class="px-2 py-0.5 text-[11px] font-bold rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-600 text-slate-200 transition">
           操作說明
         </button>
-        <button id="btn-pause" type="button" class="hidden px-2.5 py-1 text-xs font-bold rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-600 text-slate-200 transition">
+        <button id="btn-toggle-pad" type="button" class="px-2 py-0.5 text-[11px] font-bold rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-600 text-sky-300 transition" title="顯示或隱藏螢幕觸控按鍵">
+          按鍵：開
+        </button>
+        <button id="btn-pause" type="button" class="hidden px-2 py-0.5 text-[11px] font-bold rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-600 text-slate-200 transition">
           暫停
         </button>
-        <button id="btn-home" type="button" class="hidden px-2.5 py-1 text-xs font-bold rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-600 text-slate-200 transition">
+        <button id="btn-home" type="button" class="hidden px-2 py-0.5 text-[11px] font-bold rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-600 text-slate-200 transition">
           回主選單
         </button>
-        <button id="btn-mute" type="button" class="px-2.5 py-1 text-xs font-bold rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-600 text-amber-300 transition" title="開關音效 (M)">
+        <button id="btn-mute" type="button" class="px-2 py-0.5 text-[11px] font-bold rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-600 text-amber-300 transition" title="開關音效 (M)">
           音效：開
         </button>
       </div>
     </div>
 
     <!-- Game Viewport (16:9 Three.js 3D Canvas + 2D HUD Overlay) -->
-    <div id="stage-container" class="stage-wrap relative mx-auto rounded-2xl overflow-hidden border-4 border-slate-700 shadow-2xl bg-slate-950">
+    <div id="stage-container" class="stage-wrap relative mx-auto rounded-2xl overflow-hidden border-4 border-slate-700 shadow-2xl bg-slate-950 shrink-0">
       <canvas id="gl-canvas" class="absolute inset-0 block w-full h-full pointer-events-none" style="display:none;"></canvas>
       <canvas id="game-canvas" class="relative block w-full h-full pointer-events-none"></canvas>
 
       <!-- TITLE / SETUP SCREEN OVERLAY -->
-      <div id="screen-title" class="absolute inset-0 flex flex-col justify-between p-2 sm:p-4 bg-gradient-to-t from-slate-950/95 via-slate-950/30 to-slate-950/15 overflow-y-auto z-10">
-        <!-- Top spacer so the title art banner & logo shine through -->
-        <div class="flex justify-between items-start gap-2 shrink-0">
-          <div id="title-version-badge" class="px-2.5 py-1 rounded-lg bg-slate-950/80 border border-amber-400/50 text-[10px] sm:text-xs font-bold text-amber-200 backdrop-blur-sm">
-            WEB ARCADE EDITION v3.0.0 ・ 2D角色 × 3D六合夜市
+      <div id="screen-title" class="absolute inset-0 flex flex-col justify-between p-2 sm:p-3 bg-gradient-to-t from-slate-950/95 via-slate-950/30 to-slate-950/15 overflow-y-auto z-10">
+        <!-- Top pills -->
+        <div class="flex flex-wrap justify-between items-start gap-1.5 shrink-0">
+          <div id="title-version-badge" class="px-2 py-0.5 rounded-lg bg-slate-950/85 border border-amber-400/50 text-[10px] sm:text-xs font-bold text-amber-200 backdrop-blur-sm">
+            WEB ARCADE EDITION v3.2.0 ・ 2D×3D 雙舞台・高台・拋物／遁地
           </div>
-          <div id="record-badge" class="px-2.5 py-1 rounded-lg bg-slate-950/80 border border-slate-700 text-[10px] sm:text-xs font-bold text-emerald-300 backdrop-blur-sm">
-            戰績：0 勝 0 敗
+          <div id="record-badge" class="px-2 py-0.5 rounded-lg bg-slate-950/85 border border-emerald-500/40 text-[10px] sm:text-xs font-bold text-emerald-300 backdrop-blur-sm">
+            戰績 0勝 0敗｜連勝最高 0｜👑 0/10
           </div>
         </div>
 
         <!-- Bottom Interactive Menu Panel -->
-        <div class="w-full max-w-4xl mx-auto bg-slate-950/90 border-2 border-amber-400/75 rounded-2xl p-2.5 sm:p-3.5 backdrop-blur-md shadow-2xl shrink-0">
+        <div class="w-full max-w-4xl mx-auto bg-slate-950/92 border-2 border-amber-400/75 rounded-2xl p-2 sm:p-2.5 backdrop-blur-md shadow-2xl shrink-0">
           <!-- 10-Character Roster Grid -->
-          <div class="flex items-center justify-between gap-2 mb-1.5">
+          <div class="flex items-center justify-between gap-2 mb-1">
             <div class="text-[11px] font-black text-amber-300">選擇出戰角色 (1P)</div>
-            <div id="char-stats-badge" class="text-[10px] sm:text-[11px] font-bold text-slate-300">
-              HP 1020 ・ 速度 350 ・ 高麗菜重擊！ / 發大財氣功！
+            <div id="char-stats-badge" class="text-[10px] sm:text-[11px] font-bold text-slate-300 truncate">
+              HP 1020 ・ 氣功[彈跳拋物] ・ 高麗菜重擊！ / 發大財氣功！
             </div>
           </div>
 
-          <div id="char-grid" class="grid grid-cols-5 gap-1.5 mb-2"></div>
+          <div id="char-grid" class="grid grid-cols-5 gap-1 mb-1.5"></div>
 
           <!-- Selected Character Summary Strip -->
-          <div id="char-desc" class="px-2.5 py-1.5 mb-2 rounded-lg bg-slate-900/95 border border-slate-700/90 text-[11px] text-slate-200 leading-snug">
-            蔬果大師（北農重擊王）：高麗菜重擊 + 發大財氣功，近中距離爆發力強！
+          <div id="char-desc" class="px-2 py-1 mb-1.5 rounded-lg bg-slate-900/95 border border-slate-700/90 text-[10px] sm:text-[11px] text-slate-200 leading-tight truncate">
+            蔬果大師（北農重擊王）：高麗菜重擊 + 拋物線彈跳發大財氣功，近中距離爆發力強！
           </div>
 
-          <!-- Settings Row (4 columns on desktop: CPU, Stage 2D/3D, Difficulty, Rounds) -->
-          <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2 mb-2.5">
-            <!-- CPU Opponent Select -->
-            <div class="bg-slate-900/90 border border-slate-700 rounded-xl px-2.5 py-1.5 flex flex-col justify-between">
-              <label for="cpu-select" class="text-[11px] font-bold text-rose-300 mb-1">電腦對手選擇 (CPU)</label>
-              <select id="cpu-select" class="w-full px-2 py-1 rounded-lg text-xs font-bold bg-slate-800 border border-slate-600 text-slate-100 focus:outline-none focus:border-amber-400">
+          <!-- Mode & Stage Row -->
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-1.5 mb-1.5">
+            <!-- Game Mode Select -->
+            <div class="bg-slate-900/90 border border-slate-700 rounded-xl px-2 py-1">
+              <div class="flex items-center justify-between mb-1">
+                <span class="text-[11px] font-bold text-amber-300">對戰模式</span>
+                <span id="mode-desc" class="text-[10px] text-slate-400 truncate ml-1">自選角色與對手單場對決</span>
+              </div>
+              <div class="grid grid-cols-3 gap-1">
+                <button data-mode="vs_cpu" type="button" class="mode-pick px-2 py-1 rounded-lg text-[11px] font-black border-2 border-amber-400 bg-amber-500/20 text-amber-200 transition">1P VS PC</button>
+                <button data-mode="arcade" type="button" class="mode-pick px-2 py-1 rounded-lg text-[11px] font-black border-2 border-slate-700 bg-slate-800 text-slate-300 transition">🏆 連勝闖關</button>
+                <button data-mode="vs_2p" type="button" class="mode-pick px-2 py-1 rounded-lg text-[11px] font-black border-2 border-slate-700 bg-slate-800 text-slate-300 transition">👥 雙人對戰</button>
+              </div>
+            </div>
+
+            <!-- Stage Select (3 stages: Liuhe 3D, Legislature 3D, Polling 2D) -->
+            <div class="bg-slate-900/90 border border-slate-700 rounded-xl px-2 py-1">
+              <div class="flex items-center justify-between mb-1">
+                <span class="text-[11px] font-bold text-rose-300">對戰舞台 (高台3D / 經典2D)</span>
+                <span id="stage-desc" class="text-[10px] text-slate-400 truncate ml-1">3D 實景夜市・可跳上攤位屋頂對戰</span>
+              </div>
+              <div class="grid grid-cols-3 gap-1">
+                <button data-stage="liuhe3d" type="button" class="stage-pick px-1.5 py-1 rounded-lg text-[11px] font-black border-2 border-rose-400 bg-rose-500/20 text-rose-200 transition">🏮 六合夜市 3D</button>
+                <button data-stage="legislature3d" type="button" class="stage-pick px-1.5 py-1 rounded-lg text-[11px] font-black border-2 border-slate-700 bg-slate-800 text-slate-300 transition">🏛️ 立法院 3D</button>
+                <button data-stage="polling2d" type="button" class="stage-pick px-1.5 py-1 rounded-lg text-[11px] font-black border-2 border-slate-700 bg-slate-800 text-slate-300 transition">🗳️ 投開票所 2D</button>
+              </div>
+            </div>
+          </div>
+
+          <!-- Opponent, Difficulty & Rounds Row -->
+          <div class="grid grid-cols-1 sm:grid-cols-3 gap-1.5 mb-1.5">
+            <!-- Opponent Select -->
+            <div class="bg-slate-900/90 border border-slate-700 rounded-xl px-2 py-1 flex flex-col justify-between">
+              <label id="opponent-label" for="cpu-select" class="text-[11px] font-bold text-rose-300 mb-0.5">電腦對手選擇 (CPU)</label>
+              <select id="cpu-select" class="w-full px-2 py-1 rounded-lg text-xs font-bold bg-slate-800 border border-slate-600 text-slate-100 focus:outline-none focus:border-amber-400 disabled:opacity-50">
                 <option value="random">🎲 隨機挑選對手</option>
               </select>
             </div>
 
-            <!-- Stage Select (3D Liuhe Night Market / 2D Classic Polling Station) -->
-            <div class="bg-slate-900/90 border border-slate-700 rounded-xl px-2.5 py-1.5 flex flex-col justify-between">
-              <div class="flex items-center justify-between mb-1">
-                <span class="text-[11px] font-bold text-rose-300">對戰舞台 (3D/2D)</span>
-                <span id="stage-desc" class="text-[10px] text-slate-400 truncate ml-1">3D 實景夜市・四大破壞全開</span>
-              </div>
-              <div class="grid grid-cols-2 gap-1">
-                <button data-stage="liuhe3d" type="button" class="stage-pick px-1.5 py-1 rounded-lg text-[11px] font-black border-2 border-rose-400 bg-rose-500/20 text-rose-200 transition">🏮 六合夜市 (3D)</button>
-                <button data-stage="polling2d" type="button" class="stage-pick px-1.5 py-1 rounded-lg text-[11px] font-black border-2 border-slate-700 bg-slate-800 text-slate-300 transition">🗳️ 投開票所 (2D)</button>
-              </div>
-            </div>
-
             <!-- CPU Difficulty -->
-            <div class="bg-slate-900/90 border border-slate-700 rounded-xl px-2.5 py-1.5 flex flex-col justify-between">
-              <div class="flex items-center justify-between mb-1">
+            <div id="diff-card" class="bg-slate-900/90 border border-slate-700 rounded-xl px-2 py-1 flex flex-col justify-between transition">
+              <div class="flex items-center justify-between mb-0.5">
                 <span class="text-[11px] font-bold text-sky-300">電腦 AI 難度</span>
-                <span id="diff-desc" class="text-[10px] text-slate-400 truncate ml-1">攻守均衡、會防禦反擊</span>
+                <span id="diff-desc" class="text-[10px] text-slate-400 truncate ml-1">攻守均衡、會跳上高台搶道具</span>
               </div>
               <div class="grid grid-cols-3 gap-1">
                 <button data-diff="easy" type="button" class="diff-pick px-1.5 py-1 rounded-lg text-xs font-black border-2 border-slate-700 bg-slate-800 text-slate-300 transition">簡單</button>
@@ -186,24 +227,29 @@
             </div>
 
             <!-- Rounds Mode -->
-            <div class="bg-slate-900/90 border border-slate-700 rounded-xl px-2.5 py-1.5 flex flex-col justify-between">
-              <div class="flex items-center justify-between mb-1">
+            <div id="rounds-card" class="bg-slate-900/90 border border-slate-700 rounded-xl px-2 py-1 flex flex-col justify-between transition">
+              <div class="flex items-center justify-between mb-0.5">
                 <span class="text-[11px] font-bold text-emerald-300">對戰賽制</span>
-                <span class="text-[10px] text-slate-400">第XX屆對決 (99s)</span>
+                <span class="text-[10px] text-slate-400">99 秒決鬥</span>
               </div>
-              <div class="grid grid-cols-2 gap-1.5">
+              <div class="grid grid-cols-2 gap-1">
                 <button data-rounds="2" type="button" class="round-pick px-2 py-1 rounded-lg text-xs font-black border-2 border-emerald-400 bg-emerald-500/20 text-emerald-200 transition">三戰兩勝</button>
                 <button data-rounds="1" type="button" class="round-pick px-2 py-1 rounded-lg text-xs font-black border-2 border-slate-700 bg-slate-800 text-slate-300 transition">一戰定勝負</button>
               </div>
             </div>
           </div>
 
-          <div class="flex flex-wrap items-center justify-center gap-2.5">
-            <button id="btn-start" type="button" class="arcade-btn-gold px-7 py-2 rounded-xl text-sm sm:text-base font-black tracking-wider cursor-pointer">
-              ▶ 人 VS 電腦 開打！
+          <!-- 2P Split Keyboard Hint -->
+          <div id="p2-controls-hint" class="hidden px-2 py-1 mb-1.5 rounded-lg bg-cyan-950/70 border border-cyan-500/60 text-[10px] sm:text-[11px] text-cyan-100 text-center">
+            <strong>同鍵盤雙人按鍵</strong>：1P（<kbd class="px-1 bg-slate-800 rounded">WASD</kbd> 移動 / <kbd class="px-1 bg-slate-800 rounded">F</kbd>輕 <kbd class="px-1 bg-slate-800 rounded">G</kbd>重 <kbd class="px-1 bg-slate-800 rounded">H</kbd>氣功 <kbd class="px-1 bg-slate-800 rounded">T</kbd>奧義 <kbd class="px-1 bg-slate-800 rounded">E</kbd>道具 <kbd class="px-1 bg-slate-800 rounded">左Shift</kbd>衝刺）｜2P（<kbd class="px-1 bg-slate-800 rounded">方向鍵</kbd> 移動 / <kbd class="px-1 bg-slate-800 rounded">J</kbd>輕 <kbd class="px-1 bg-slate-800 rounded">K</kbd>重 <kbd class="px-1 bg-slate-800 rounded">L</kbd>氣功 <kbd class="px-1 bg-slate-800 rounded">U</kbd>奧義 <kbd class="px-1 bg-slate-800 rounded">O</kbd>道具 <kbd class="px-1 bg-slate-800 rounded">右Shift</kbd>衝刺）
+          </div>
+
+          <div class="flex flex-wrap items-center justify-center gap-2">
+            <button id="btn-start" type="button" class="arcade-btn-gold px-7 py-1.5 rounded-xl text-sm sm:text-base font-black tracking-wider cursor-pointer">
+              ▶ 立即開戰！
             </button>
-            <button id="btn-title-help" type="button" class="arcade-btn px-4 py-2 rounded-xl text-xs sm:text-sm font-black text-white cursor-pointer">
-              操作說明：3D道具 / 破壞 / 招式表
+            <button id="btn-title-help" type="button" class="arcade-btn px-4 py-1.5 rounded-xl text-xs sm:text-sm font-black text-white cursor-pointer">
+              操作說明：高台 / 彈反 / 雙人 / 道具
             </button>
           </div>
         </div>
@@ -244,52 +290,61 @@
           </div>
           <div class="flex flex-wrap justify-center gap-2.5">
             <button id="btn-rematch" type="button" class="arcade-btn-gold px-6 py-2.5 rounded-xl font-black text-base">再戰一場！</button>
-            <button id="btn-result-home" type="button" class="arcade-btn px-5 py-2.5 rounded-xl font-black text-sm text-white">更換角色 / 舞台 / 難度</button>
+            <button id="btn-result-home" type="button" class="arcade-btn px-5 py-2.5 rounded-xl font-black text-sm text-white">更換模式 / 角色 / 舞台</button>
           </div>
         </div>
       </div>
 
       <!-- HELP / CONTROLS MODAL -->
       <div id="modal-help" class="hidden absolute inset-0 bg-slate-950/85 backdrop-blur-sm flex items-center justify-center p-3 z-30">
-        <div class="w-full max-w-2xl max-h-[88%] overflow-y-auto bg-slate-900 border-2 border-sky-400 rounded-2xl p-4 sm:p-5 shadow-2xl">
+        <div class="w-full max-w-2xl max-h-[90%] overflow-y-auto bg-slate-900 border-2 border-sky-400 rounded-2xl p-4 sm:p-5 shadow-2xl">
           <div class="flex items-center justify-between mb-3 gap-2">
             <div class="flex items-center gap-2 min-w-0">
-              <h2 class="text-lg sm:text-xl font-black text-amber-300 truncate">操作方式、場景物件與四大破壞系統</h2>
-              <span id="help-version-badge" class="px-2 py-0.5 text-[11px] font-mono font-bold rounded bg-slate-800 border border-amber-400/50 text-amber-200 shrink-0">v3.0.0</span>
+              <h2 class="text-lg sm:text-xl font-black text-amber-300 truncate">操作方式、3D 大亂鬥高台與全角色招式表</h2>
+              <span id="help-version-badge" class="px-2 py-0.5 text-[11px] font-mono font-bold rounded bg-slate-800 border border-amber-400/50 text-amber-200 shrink-0">v3.2.0</span>
             </div>
             <button id="btn-close-help" type="button" class="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs font-bold text-slate-200 border border-slate-600 shrink-0">關閉</button>
           </div>
+
           <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs sm:text-sm">
             <div class="bg-slate-950/80 border border-slate-700 rounded-xl p-3 space-y-1.5">
-              <div class="font-black text-sky-300 mb-1">移動、防禦與物件互動</div>
+              <div class="font-black text-sky-300 mb-1">單人操作（1P VS PC / 闖關）</div>
               <div class="flex justify-between"><span>左右移動</span><kbd class="px-1.5 py-0.5 bg-slate-800 rounded border border-slate-600 font-mono">A / D 或 ← / →</kbd></div>
-              <div class="flex justify-between"><span>跳躍</span><kbd class="px-1.5 py-0.5 bg-slate-800 rounded border border-slate-600 font-mono">W / ↑ / Space</kbd></div>
-              <div class="flex justify-between"><span>防禦 (一般 75% / 招牌盾 95%)</span><kbd class="px-1.5 py-0.5 bg-slate-800 rounded border border-slate-600 font-mono">S / ↓</kbd></div>
-              <div class="flex justify-between"><span>閃避衝刺</span><kbd class="px-1.5 py-0.5 bg-slate-800 rounded border border-slate-600 font-mono">Shift</kbd></div>
+              <div class="flex justify-between"><span>跳躍 / 空中二段跳</span><kbd class="px-1.5 py-0.5 bg-slate-800 rounded border border-slate-600 font-mono">W / ↑ / Space</kbd></div>
+              <div class="flex justify-between"><span>下穿高台</span><kbd class="px-1.5 py-0.5 bg-slate-800 rounded border border-slate-600 font-mono">S+W 或 連按兩下 S</kbd></div>
+              <div class="flex justify-between"><span>防禦 / 完美彈反</span><kbd class="px-1.5 py-0.5 bg-slate-800 rounded border border-slate-600 font-mono">S / ↓</kbd></div>
+              <div class="flex justify-between"><span>閃避衝刺 / 受身脫困</span><kbd class="px-1.5 py-0.5 bg-slate-800 rounded border border-slate-600 font-mono">Shift</kbd></div>
               <div class="flex justify-between text-lime-300 font-bold"><span>拾取 / 使用 / 投擲物件</span><kbd class="px-1.5 py-0.5 bg-lime-950/90 text-lime-200 rounded border border-lime-500 font-mono">E</kbd></div>
             </div>
             <div class="bg-slate-950/80 border border-slate-700 rounded-xl p-3 space-y-1.5">
-              <div class="font-black text-amber-300 mb-1">攻擊與必殺技</div>
+              <div class="font-black text-amber-300 mb-1">攻擊、氣功與彈道特色</div>
               <div class="flex justify-between"><span>輕攻擊 (最多連打 3 段)</span><kbd class="px-1.5 py-0.5 bg-slate-800 rounded border border-slate-600 font-mono">J</kbd></div>
-              <div class="flex justify-between"><span>招牌重擊 (高傷擊飛/砸地)</span><kbd class="px-1.5 py-0.5 bg-slate-800 rounded border border-slate-600 font-mono">K</kbd></div>
-              <div class="flex justify-between"><span>氣功波 (耗 30 氣)</span><kbd class="px-1.5 py-0.5 bg-slate-800 rounded border border-slate-600 font-mono">L</kbd></div>
+              <div class="flex justify-between"><span>重擊 / 空中重砸</span><kbd class="px-1.5 py-0.5 bg-slate-800 rounded border border-slate-600 font-mono">K (空中可下壓砸地)</kbd></div>
+              <div class="flex justify-between"><span>角色專屬遠程氣功 (30 氣)</span><kbd class="px-1.5 py-0.5 bg-slate-800 rounded border border-slate-600 font-mono">L</kbd></div>
               <div class="flex justify-between"><span>超必殺奧義 (100 氣)</span><kbd class="px-1.5 py-0.5 bg-amber-900/80 text-amber-200 rounded border border-amber-500 font-mono">U</kbd></div>
+              <div class="text-[11px] text-slate-300 pt-1">
+                <strong>雙人模式 (1P VS 2P)</strong>：1P 用 <code class="text-amber-300">WASD + F/G/H/T/E + 左Shift</code>；2P 用 <code class="text-sky-300">方向鍵 + J/K/L/U/O + 右Shift</code>。
+              </div>
             </div>
           </div>
 
+          <div class="mt-3 bg-emerald-950/40 border border-emerald-500/50 rounded-xl p-3 text-xs text-emerald-100 space-y-1">
+            <div class="font-black text-emerald-300">3D 大亂鬥高台 × 完美彈反 × 拋物線與遁地彈道</div>
+            <div>• <strong>可站立破壞高台</strong>：在《六合夜市 3D》與《立法院議場 3D》中，5 座攤販屋頂／質詢台／主席台均可透過<strong>二段跳</strong>跳上去對戰搶道具；重擊砸毀攤販後屋頂會整座塌陷！</div>
+            <div>• <strong>完美彈反（Just Guard）</strong>：被擊中瞬間（<strong>0.17s</strong> 內）按下 <kbd class="px-1 bg-slate-800 rounded font-mono">S</kbd> 觸發零傷害閃金彈反、回復 16 氣，還能把對手的氣功彈直接反彈回去！</div>
+            <div>• <strong>專屬遠程彈道</strong>：除傳統直線氣功外，「火箭胖帥／蔬果大師／戰術護盾俠／阿北記錄師」具備<strong>高拋爆破／拋物線彈跳</strong>彈道；「金髮大亨／質詢戰神」則會發動<strong>遁地追蹤破土爆擊</strong>！</div>
+          </div>
+
           <div class="mt-3 bg-rose-950/40 border border-rose-500/50 rounded-xl p-3 text-xs text-rose-100 space-y-1">
-            <div class="font-black text-rose-300">六合夜市 3D 物件互動 & 四大破壞系統</div>
-            <div>• <strong>場景物件（按 <kbd class="px-1 py-0.5 bg-slate-800 rounded border border-slate-600 font-mono">E</kbd>）</strong>：攻擊類（<strong>紅塑膠椅</strong>、<strong>熱炒大鐵鍋</strong>可揮擊／投擲）、防禦類（<strong>攤販招牌盾</strong>格擋減傷升至 95%）、回血類（<strong>木瓜牛奶</strong>回 220 HP＋回 18 氣、<strong>鹽酥雞蚵仔煎</strong>回 150 HP＋6 秒 ATK+20%）、陷阱類（<strong>夜市瓦斯桶</strong>受擊或投擲引爆並觸發大範圍破壞）。</div>
-            <div>• <strong>場景破壞</strong>：重擊、氣功、奧義、物件與爆炸可擊破六合夜市 5 座攤販棚架與 12 盞懸掛紅燈籠，攤販倒塌後還會掉落補給道具！</div>
-            <div>• <strong>地形破壞</strong>：重擊砸地、強大爆破或投擲重物會打裂 7 塊柏油路面，塌陷坑洞露出現水電管線與蒸氣，並賦予「碎石地形」微減速與重摔加傷。</div>
-            <div>• <strong>物件破壞 & 人物衣服破壞</strong>：手中武器與護盾具備耐久度（耗盡即碎裂）；人物服裝隨血量與受傷進程經歷「完好 → 微破 → 大破 → 襤褸覺醒（ATK +12%）」四段視覺破損，眼鏡角色還會出現鏡片碎裂效果！</div>
+            <div class="font-black text-rose-300">場景物件 (<kbd class="px-1 bg-slate-800 rounded font-mono">E</kbd> 鍵) &amp; 四大破壞系統</div>
+            <div>• <strong>場景物件</strong>：<strong>紅塑膠椅</strong> / <strong>熱炒大鐵鍋</strong>（揮擊與投擲）、<strong>攤販招牌盾</strong>（防禦減傷 95%）、<strong>木瓜牛奶</strong>（回 220 HP＋18 氣）、<strong>鹽酥雞蚵仔煎</strong>（回 150 HP＋6 秒 ATK+20%）、<strong>夜市瓦斯桶</strong>（打爆或丟出引爆 148 傷）。</div>
+            <div>• <strong>四大破壞</strong>：攤販與吊燈可全毀掉落補給；地面 7 塊地板可砸裂塌陷冒蒸氣；手中武器有耐久限制；人物服裝依損傷呈現「完好 → 微破 → 大破 → 襤褸覺醒 ATK+12%」。</div>
           </div>
 
           <div class="mt-3 bg-cyan-950/45 border border-cyan-500/50 rounded-xl p-3 text-xs text-cyan-100 space-y-1">
-            <div class="font-black text-cyan-300">反無限連段與受身保護機制</div>
-            <div>• <strong>輕拳防連死（3 段強制受身）</strong>：連續使用輕拳連打 3 次後會進入短暫收招冷卻，且受擊方第 3 下輕拳會觸發「<strong>受身脫離</strong>」大幅擊飛並獲得短暫無敵，不可一直輕拳壓死對手！</div>
-            <div>• <strong>連段保護（5 段自動彈開）</strong>：非奧義的連續受擊達 5 段時自動觸發「<strong>連段保護</strong>」彈開攻擊者並賦予無敵時間；牆角受擊／格擋時也會自動推開進攻方。</div>
-            <div>• <strong>主動受身反擊（耗 20 氣）</strong>：被連續擊中 2 段以上且氣力 ≥ 20 時，按 <kbd class="px-1 py-0.5 bg-slate-800 rounded border border-slate-600 font-mono">Shift</kbd> 或 <kbd class="px-1 py-0.5 bg-slate-800 rounded border border-slate-600 font-mono">S</kbd> 可立即震開對手脫困！</div>
+            <div class="font-black text-cyan-300">反無限連段與難度重平衡</div>
+            <div>• 輕拳連打 3 段強制「受身脫離」、連續受擊 5 段觸發「連段保護」、受擊 2 段以上且氣力 ≥ 20 可按 <kbd class="px-1 bg-slate-800 rounded font-mono">Shift</kbd> 或 <kbd class="px-1 bg-slate-800 rounded font-mono">S</kbd> 主動「受身反擊」。</div>
+            <div>• <strong>簡單難度重調</strong>：CPU 傷害下修至 55%、出招後會主動留白破綻，最適合新手練招與體驗破壞。</div>
           </div>
 
           <div id="help-roster-list" class="mt-3 bg-slate-950/80 border border-slate-700 rounded-xl p-3 text-xs text-slate-300 grid grid-cols-1 sm:grid-cols-2 gap-2"></div>
@@ -297,24 +352,24 @@
       </div>
     </div>
 
-    <!-- Bottom Interactive Controls Bar (Keyboard Hints + Touch/Mouse Arcade Controls) -->
-    <div id="controls-bar" class="bg-slate-900/85 border border-slate-700/80 rounded-2xl p-2 sm:p-2.5 flex flex-wrap items-center justify-between gap-2">
+    <!-- Bottom Interactive Controls Bar (Compact one-screen fit + toggleable via top button) -->
+    <div id="controls-bar" class="bg-slate-900/85 border border-slate-700/80 rounded-2xl p-1.5 sm:px-2.5 sm:py-1.5 flex flex-wrap items-center justify-between gap-1.5 shrink-0">
       <!-- D-Pad / Movement -->
-      <div class="flex items-center gap-1.5">
-        <button data-key="left" type="button" class="pad-btn px-3 py-2 rounded-xl text-xs sm:text-sm font-black text-slate-100">◀ <span class="text-[10px] text-slate-400">A</span></button>
-        <button data-key="down" type="button" class="pad-btn px-3 py-2 rounded-xl text-xs sm:text-sm font-black text-sky-300">🛡 防禦/受身 <span class="text-[10px] text-slate-400">S</span></button>
-        <button data-key="up" type="button" class="pad-btn px-3 py-2 rounded-xl text-xs sm:text-sm font-black text-slate-100">▲ 跳 <span class="text-[10px] text-slate-400">W</span></button>
-        <button data-key="right" type="button" class="pad-btn px-3 py-2 rounded-xl text-xs sm:text-sm font-black text-slate-100">▶ <span class="text-[10px] text-slate-400">D</span></button>
-        <button data-key="dash" type="button" class="pad-btn px-2.5 py-2 rounded-xl text-xs font-black text-emerald-300">衝刺/受身 <span class="text-[10px] text-slate-400">Shift</span></button>
+      <div class="flex items-center gap-1">
+        <button data-key="left" type="button" class="pad-btn px-2.5 py-1.5 rounded-xl text-xs font-black text-slate-100">◀ <span class="text-[10px] text-slate-400">A</span></button>
+        <button data-key="down" type="button" class="pad-btn px-2.5 py-1.5 rounded-xl text-xs font-black text-sky-300">🛡 防禦/下穿 <span class="text-[10px] text-slate-400">S</span></button>
+        <button data-key="up" type="button" class="pad-btn px-2.5 py-1.5 rounded-xl text-xs font-black text-slate-100">▲ 二段跳 <span class="text-[10px] text-slate-400">W</span></button>
+        <button data-key="right" type="button" class="pad-btn px-2.5 py-1.5 rounded-xl text-xs font-black text-slate-100">▶ <span class="text-[10px] text-slate-400">D</span></button>
+        <button data-key="dash" type="button" class="pad-btn px-2 py-1.5 rounded-xl text-xs font-black text-emerald-300">衝刺/受身 <span class="text-[10px] text-slate-400">Shift</span></button>
       </div>
 
       <!-- Action Buttons -->
-      <div class="flex items-center gap-1.5">
-        <button data-key="light" type="button" class="pad-btn px-3 py-2 rounded-xl text-xs sm:text-sm font-black text-amber-200 border-amber-500/60">輕拳 <span class="text-[10px] text-amber-400">J</span></button>
-        <button data-key="heavy" type="button" class="pad-btn px-3 py-2 rounded-xl text-xs sm:text-sm font-black text-orange-200 border-orange-500/70">重擊 <span class="text-[10px] text-orange-400">K</span></button>
-        <button data-key="useProp" type="button" class="pad-btn px-3 py-2 rounded-xl text-xs sm:text-sm font-black text-lime-200 border-lime-500/70">拾取/用 <span class="text-[10px] text-lime-400">E</span></button>
-        <button data-key="special" type="button" class="pad-btn px-3 py-2 rounded-xl text-xs sm:text-sm font-black text-cyan-200 border-cyan-500/70">氣功 <span class="text-[10px] text-cyan-400">L</span></button>
-        <button data-key="super" type="button" class="arcade-btn-red px-3 py-2 rounded-xl text-xs sm:text-sm font-black">奧義 <span class="text-[10px] text-rose-100">U</span></button>
+      <div class="flex items-center gap-1">
+        <button data-key="light" type="button" class="pad-btn px-2.5 py-1.5 rounded-xl text-xs font-black text-amber-200 border-amber-500/60">輕拳 <span class="text-[10px] text-amber-400">J</span></button>
+        <button data-key="heavy" type="button" class="pad-btn px-2.5 py-1.5 rounded-xl text-xs font-black text-orange-200 border-orange-500/70">重擊/砸地 <span class="text-[10px] text-orange-400">K</span></button>
+        <button data-key="useProp" type="button" class="pad-btn px-2.5 py-1.5 rounded-xl text-xs font-black text-lime-200 border-lime-500/70">拾取/用 <span class="text-[10px] text-lime-400">E</span></button>
+        <button data-key="special" type="button" class="pad-btn px-2.5 py-1.5 rounded-xl text-xs font-black text-cyan-200 border-cyan-500/70">氣功 <span class="text-[10px] text-cyan-400">L</span></button>
+        <button data-key="super" type="button" class="arcade-btn-red px-2.5 py-1.5 rounded-xl text-xs font-black">奧義 <span class="text-[10px] text-rose-100">U</span></button>
       </div>
     </div>
 

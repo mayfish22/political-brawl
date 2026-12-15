@@ -68,6 +68,23 @@ export const SFX = (() => {
     hitHeavy() { noise(0.18, 0.28, 900); tone(150, 42, 0.2, 'sawtooth', 0.22); },
     block() { tone(720, 420, 0.08, 'triangle', 0.14); tone(1080, 800, 0.06, 'sine', 0.08); },
     escape() { tone(420, 1180, 0.14, 'triangle', 0.15); noise(0.12, 0.15, 2200); },
+    parry() {
+      tone(1180, 1760, 0.08, 'triangle', 0.16, 0);
+      tone(1560, 2240, 0.14, 'sine', 0.14, 0.03);
+    },
+    burrow() {
+      noise(0.18, 0.18, 420);
+      tone(110, 58, 0.18, 'sawtooth', 0.12, 0);
+    },
+    erupt() {
+      noise(0.28, 0.28, 1200);
+      tone(95, 360, 0.22, 'sawtooth', 0.22, 0);
+      tone(180, 620, 0.20, 'triangle', 0.14, 0.04);
+    },
+    slam() {
+      noise(0.24, 0.30, 720);
+      tone(145, 36, 0.28, 'sawtooth', 0.26, 0);
+    },
     pickup() {
       tone(520, 780, 0.07, 'triangle', 0.12, 0);
       tone(780, 1040, 0.09, 'sine', 0.12, 0.05);
