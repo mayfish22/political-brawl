@@ -3,12 +3,13 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-  <title>政壇大亂鬥 — 六合夜市 × 立法院 3D 雙人闖關 (v3.2.0)</title>
+  <title>政壇大亂鬥 — 六合夜市 × 立法院 3D 雙人闖關 (v3.3.0)</title>
   <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'><rect width='64' height='64' rx='14' fill='%230f172a'/><text x='50%25' y='54%25' dominant-baseline='middle' text-anchor='middle' font-size='40'>🏮</text></svg>" />
-  <script src="https://cdn.tailwindcss.com/3.4.17"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@500;700;900&family=Noto+Sans+TC:wght@500;700;900&display=swap" />
+  <link rel="stylesheet" href="./css/tailwind.min.css" />
   <style>
-    @import url('https://fonts.googleapis.com/css2?family=Inter:wght@500;700;900&family=Noto+Sans+TC:wght@500;700;900&display=swap');
-
     * { box-sizing: border-box; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
     html, body {
       margin: 0; padding: 0; width: 100%; height: 100%;
@@ -99,16 +100,16 @@
   <div class="hidden" aria-hidden="true">
     <img id="asset-title-bg" src="./assets/title-bg.jpg" alt="" />
     <img id="asset-stage-bg" src="./assets/stage-bg.jpg" alt="" />
-    <img id="asset-rocket-sheet" src="./assets/sprites/rocket.png" alt="" />
-    <img id="asset-saber-sheet" src="./assets/sprites/saber.png" alt="" />
-    <img id="asset-mega-sheet" src="./assets/sprites/mega.png" alt="" />
-    <img id="asset-veg-sheet" src="./assets/sprites/veg.png" alt="" />
-    <img id="asset-tariff-sheet" src="./assets/sprites/tariff.png" alt="" />
-    <img id="asset-aura-sheet" src="./assets/sprites/aura.png" alt="" />
-    <img id="asset-wind-sheet" src="./assets/sprites/wind.png" alt="" />
-    <img id="asset-shield-sheet" src="./assets/sprites/shield.png" alt="" />
-    <img id="asset-podium-sheet" src="./assets/sprites/podium.png" alt="" />
-    <img id="asset-doc-sheet" src="./assets/sprites/doc.png" alt="" />
+    <img id="asset-rocket-sheet" src="./assets/sprites/rocket.webp" alt="" />
+    <img id="asset-saber-sheet" src="./assets/sprites/saber.webp" alt="" />
+    <img id="asset-mega-sheet" src="./assets/sprites/mega.webp" alt="" />
+    <img id="asset-veg-sheet" src="./assets/sprites/veg.webp" alt="" />
+    <img id="asset-tariff-sheet" src="./assets/sprites/tariff.webp" alt="" />
+    <img id="asset-aura-sheet" src="./assets/sprites/aura.webp" alt="" />
+    <img id="asset-wind-sheet" src="./assets/sprites/wind.webp" alt="" />
+    <img id="asset-shield-sheet" src="./assets/sprites/shield.webp" alt="" />
+    <img id="asset-podium-sheet" src="./assets/sprites/podium.webp" alt="" />
+    <img id="asset-doc-sheet" src="./assets/sprites/doc.webp" alt="" />
   </div>
 
   <!-- Main Arcade Frame -->
@@ -119,9 +120,12 @@
       <div class="flex items-center gap-1.5 sm:gap-2 min-w-0">
         <span id="mode-header-badge" class="px-2 py-0.5 text-[11px] font-black tracking-wider rounded bg-amber-400 text-amber-950 shrink-0">1P VS PC</span>
         <h1 class="text-xs sm:text-sm font-black tracking-wide text-amber-300 truncate">政壇大亂鬥：六合夜市 × 立法院 3D</h1>
-        <span id="app-version-badge" class="px-1.5 py-0.5 text-[11px] font-mono font-bold tracking-wide rounded bg-slate-800 border border-amber-400/50 text-amber-200 shrink-0" title="發佈日期：2026-12-15">v3.2.0</span>
+        <span id="app-version-badge" class="px-1.5 py-0.5 text-[11px] font-mono font-bold tracking-wide rounded bg-slate-800 border border-amber-400/50 text-amber-200 shrink-0" title="發佈日期：2026-12-16">v3.3.0</span>
       </div>
       <div class="flex items-center gap-1 sm:gap-1.5 shrink-0">
+        <button id="gamepad-badge" type="button" class="hidden px-2 py-0.5 text-[11px] font-bold rounded-lg bg-emerald-950/90 hover:bg-emerald-900 border border-emerald-400/60 text-emerald-200 transition" title="藍芽/USB 手把已連線">
+          🎮 手把連線
+        </button>
         <button id="btn-help" type="button" class="px-2 py-0.5 text-[11px] font-bold rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-600 text-slate-200 transition">
           操作說明
         </button>
@@ -150,7 +154,7 @@
         <!-- Top pills -->
         <div class="flex flex-wrap justify-between items-start gap-1.5 shrink-0">
           <div id="title-version-badge" class="px-2 py-0.5 rounded-lg bg-slate-950/85 border border-amber-400/50 text-[10px] sm:text-xs font-bold text-amber-200 backdrop-blur-sm">
-            WEB ARCADE EDITION v3.2.0 ・ 2D×3D 雙舞台・高台・拋物／遁地
+            WEB ARCADE EDITION v3.3.0 ・ 2D×3D 雙舞台・高台・拋物／遁地
           </div>
           <div id="record-badge" class="px-2 py-0.5 rounded-lg bg-slate-950/85 border border-emerald-500/40 text-[10px] sm:text-xs font-bold text-emerald-300 backdrop-blur-sm">
             戰績 0勝 0敗｜連勝最高 0｜👑 0/10
@@ -301,7 +305,7 @@
           <div class="flex items-center justify-between mb-3 gap-2">
             <div class="flex items-center gap-2 min-w-0">
               <h2 class="text-lg sm:text-xl font-black text-amber-300 truncate">操作方式、3D 大亂鬥高台與全角色招式表</h2>
-              <span id="help-version-badge" class="px-2 py-0.5 text-[11px] font-mono font-bold rounded bg-slate-800 border border-amber-400/50 text-amber-200 shrink-0">v3.2.0</span>
+              <span id="help-version-badge" class="px-2 py-0.5 text-[11px] font-mono font-bold rounded bg-slate-800 border border-amber-400/50 text-amber-200 shrink-0">v3.3.0</span>
             </div>
             <button id="btn-close-help" type="button" class="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs font-bold text-slate-200 border border-slate-600 shrink-0">關閉</button>
           </div>
@@ -322,8 +326,9 @@
               <div class="flex justify-between"><span>重擊 / 空中重砸</span><kbd class="px-1.5 py-0.5 bg-slate-800 rounded border border-slate-600 font-mono">K (空中可下壓砸地)</kbd></div>
               <div class="flex justify-between"><span>角色專屬遠程氣功 (30 氣)</span><kbd class="px-1.5 py-0.5 bg-slate-800 rounded border border-slate-600 font-mono">L</kbd></div>
               <div class="flex justify-between"><span>超必殺奧義 (100 氣)</span><kbd class="px-1.5 py-0.5 bg-amber-900/80 text-amber-200 rounded border border-amber-500 font-mono">U</kbd></div>
-              <div class="text-[11px] text-slate-300 pt-1">
-                <strong>雙人模式 (1P VS 2P)</strong>：1P 用 <code class="text-amber-300">WASD + F/G/H/T/E + 左Shift</code>；2P 用 <code class="text-sky-300">方向鍵 + J/K/L/U/O + 右Shift</code>。
+              <div class="text-[11px] text-slate-300 pt-1 space-y-1">
+                <div><strong>雙人模式 (1P VS 2P)</strong>：1P 用 <code class="text-amber-300">WASD + F/G/H/T/E + 左Shift</code>；2P 用 <code class="text-sky-300">方向鍵 + J/K/L/U/O + 右Shift</code>。</div>
+                <div><strong>藍芽 / USB 手把</strong>：搖桿/十字鍵移動防禦，X 輕・Y 重・B 氣功・A/RT 奧義・RB/LT 閃避・LB 道具・Start 暫停；雙人配單把時預設控 2P（可點上方按鈕切換）。</div>
               </div>
             </div>
           </div>

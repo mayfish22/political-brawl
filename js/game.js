@@ -1,5 +1,5 @@
 // ============================================================================
-// Political Brawl v3.2.0 — Main Loop, Modes (VS CPU / Arcade / 2P),
+// Political Brawl v3.3.0 — Main Loop, Modes (VS CPU / Arcade / 2P),
 // Smash 3D Standable Platforms, Just Guard, Air Slam, Parabolic/Burrow Shots,
 // Interactive Scene Props, All 4 Destruction Systems & Balanced AI
 // ============================================================================
@@ -47,6 +47,7 @@ import { createScene3D } from './scene3d.js';
     btnTogglePad: document.getElementById('btn-toggle-pad'),
     controlsBar: document.getElementById('controls-bar'),
     recordBadge: document.getElementById('record-badge'),
+    gamepadBadge: document.getElementById('gamepad-badge'),
     charGrid: document.getElementById('char-grid'),
     charStatsBadge: document.getElementById('char-stats-badge'),
     charDesc: document.getElementById('char-desc'),
@@ -99,14 +100,23 @@ import { createScene3D } from './scene3d.js';
   try {
     const savedV2 = localStorage.getItem('political_brawl_record_v2');
     if (savedV2) {
-      record = { ...record, ...JSON.parse(savedV2) };
-      if (!Array.isArray(record.clearedChars)) record.clearedChars = [];
+      const parsed = JSON.parse(savedV2) || {};
+      record = {
+        wins: Number(parsed.wins) || 0,
+        losses: Number(parsed.losses) || 0,
+        bestStreak: Number(parsed.bestStreak) || 0,
+        currentStreak: Number(parsed.currentStreak) || 0,
+        maxCombo: Number(parsed.maxCombo) || 0,
+        stallsBroken: Number(parsed.stallsBroken) || 0,
+        gasBlasts: Number(parsed.gasBlasts) || 0,
+        clearedChars: Array.isArray(parsed.clearedChars) ? parsed.clearedChars : []
+      };
     } else {
       const legacy = localStorage.getItem('political_brawl_record');
       if (legacy) {
-        const parsed = JSON.parse(legacy);
-        record.wins = parsed.wins || 0;
-        record.losses = parsed.losses || 0;
+        const parsed = JSON.parse(legacy) || {};
+        record.wins = Number(parsed.wins) || 0;
+        record.losses = Number(parsed.losses) || 0;
       }
     }
   } catch (_) {}
@@ -142,7 +152,8 @@ import { createScene3D } from './scene3d.js';
     return scene3d.getPlatforms().filter(p => p.active);
   }
 
-  // Dual Input Buffers (1P + Local 2P)
+  // Dual Input Buffers (1P + Local 2P, 120ms action buffer + Bluetooth Gamepad API)
+  const INPUT_BUFFER_MS = 120;
   function createKeyState() {
     return {
       left: false, right: false, up: false, down: false,
@@ -151,7 +162,7 @@ import { createScene3D } from './scene3d.js';
   }
   function createPressedState() {
     return {
-      up: false, down: false, light: false, heavy: false, special: false, super: false, dash: false, useProp: false
+      up: 0, down: 0, light: 0, heavy: 0, special: 0, super: 0, dash: 0, useProp: 0
     };
   }
 
@@ -159,6 +170,150 @@ import { createScene3D } from './scene3d.js';
   const keyPressed1 = createPressedState();
   const keys2 = createKeyState();
   const keyPressed2 = createPressedState();
+
+  const gpKeys1 = createKeyState();
+  const gpKeys2 = createKeyState();
+  const gpPrev1 = createKeyState();
+  const gpPrev2 = createKeyState();
+  const mergedBuf1 = createKeyState();
+  const mergedBuf2 = createKeyState();
+  const gpStartPrev = [false, false];
+  let gpSingle2PTarget = 2; // In 2P mode with 1 controller, assign controller to 2P by default
+
+  function triggerAction(pBuf, action) {
+    if (pBuf && action in pBuf) {
+      pBuf[action] = Math.max(1, performance.now());
+    }
+  }
+
+  function hasBuffered(pBuf, action, nowMs) {
+    if (!pBuf) return false;
+    const ts = pBuf[action];
+    return ts > 0 && (nowMs - ts) <= INPUT_BUFFER_MS;
+  }
+
+  function consumeBuffered(pBuf, action, nowMs) {
+    if (!hasBuffered(pBuf, action, nowMs)) return false;
+    pBuf[action] = 0;
+    return true;
+  }
+
+  function clearPressed(pBuf) {
+    if (!pBuf) return;
+    for (const k in pBuf) pBuf[k] = 0;
+  }
+
+  function clearAllInputs() {
+    for (const k in keys1) keys1[k] = false;
+    for (const k in keys2) keys2[k] = false;
+    for (const k in gpKeys1) gpKeys1[k] = false;
+    for (const k in gpKeys2) gpKeys2[k] = false;
+    clearPressed(keyPressed1);
+    clearPressed(keyPressed2);
+  }
+
+  function mergedKeys(kb, gp) {
+    const out = kb === keys1 ? mergedBuf1 : mergedBuf2;
+    for (const k in kb) out[k] = !!(kb[k] || (gp && gp[k]));
+    return out;
+  }
+
+  function updateGamepadBadge(padCount) {
+    if (!ui.gamepadBadge) return;
+    if (!padCount) {
+      ui.gamepadBadge.classList.add('hidden');
+      return;
+    }
+    ui.gamepadBadge.classList.remove('hidden');
+    if (padCount >= 2 && is2PMode()) {
+      ui.gamepadBadge.textContent = '🎮 雙手把連線';
+      ui.gamepadBadge.title = '1P 與 2P 皆已連結手把';
+    } else if (is2PMode()) {
+      ui.gamepadBadge.textContent = `🎮 手把→${gpSingle2PTarget}P`;
+      ui.gamepadBadge.title = '點擊可切換單手把控制 1P 或 2P';
+    } else {
+      ui.gamepadBadge.textContent = padCount > 1 ? `🎮 手把×${padCount}` : '🎮 手把連線';
+      ui.gamepadBadge.title = '藍芽/USB 手把已啟用';
+    }
+  }
+
+  function readGamepadState(pad, targetKeys, targetPressed, prevKeys, startIdx) {
+    if (!pad) return;
+    const btn = (idx) => {
+      const b = pad.buttons && pad.buttons[idx];
+      return !!(b && (b.pressed || b.value > 0.5));
+    };
+    const ax0 = pad.axes && pad.axes.length > 0 ? pad.axes[0] : 0;
+    const ax1 = pad.axes && pad.axes.length > 1 ? pad.axes[1] : 0;
+
+    const next = {
+      left: ax0 < -0.38 || btn(14),
+      right: ax0 > 0.38 || btn(15),
+      up: ax1 < -0.52 || btn(12),
+      down: ax1 > 0.45 || btn(13),
+      light: btn(2),
+      heavy: btn(3),
+      special: btn(1),
+      super: btn(0) || btn(7),
+      dash: btn(5) || btn(6),
+      useProp: btn(4)
+    };
+
+    for (const k in next) {
+      targetKeys[k] = next[k];
+      if (next[k] && !prevKeys[k] && k in targetPressed) {
+        triggerAction(targetPressed, k);
+      }
+      prevKeys[k] = next[k];
+    }
+
+    const startDown = btn(9);
+    if (startDown && !gpStartPrev[startIdx]) {
+      if (game.mode === 'fighting' || game.mode === 'intro') {
+        togglePause();
+      } else if (game.mode === 'title') {
+        const helpOpen = ui.modalHelp && !ui.modalHelp.classList.contains('hidden');
+        if (!helpOpen) startMatch();
+      }
+    }
+    gpStartPrev[startIdx] = startDown;
+  }
+
+  function pollGamepads() {
+    for (const k in gpKeys1) gpKeys1[k] = false;
+    for (const k in gpKeys2) gpKeys2[k] = false;
+    if (typeof navigator === 'undefined' || !navigator.getGamepads) {
+      updateGamepadBadge(0);
+      return;
+    }
+    const pads = Array.from(navigator.getGamepads()).filter(Boolean);
+    updateGamepadBadge(pads.length);
+    if (pads.length === 0) return;
+
+    if (is2PMode()) {
+      if (pads.length >= 2) {
+        readGamepadState(pads[0], gpKeys1, keyPressed1, gpPrev1, 0);
+        readGamepadState(pads[1], gpKeys2, keyPressed2, gpPrev2, 1);
+      } else if (gpSingle2PTarget === 2) {
+        readGamepadState(pads[0], gpKeys2, keyPressed2, gpPrev2, 0);
+      } else {
+        readGamepadState(pads[0], gpKeys1, keyPressed1, gpPrev1, 0);
+      }
+    } else {
+      readGamepadState(pads[0], gpKeys1, keyPressed1, gpPrev1, 0);
+    }
+  }
+
+  window.addEventListener('gamepadconnected', () => pollGamepads());
+  window.addEventListener('gamepaddisconnected', () => pollGamepads());
+  if (ui.gamepadBadge) {
+    ui.gamepadBadge.addEventListener('click', () => {
+      if (!is2PMode()) return;
+      gpSingle2PTarget = gpSingle2PTarget === 2 ? 1 : 2;
+      SFX.click();
+      pollGamepads();
+    });
+  }
 
   // Ambient floating ballots (for 2D classic stage)
   const ballots = Array.from({ length: 8 }, (_, i) => ({
@@ -326,6 +481,7 @@ import { createScene3D } from './scene3d.js';
     game.hitstop = 0;
     game.shake = 0;
     game.cutIn = null;
+    clearAllInputs();
     game.mode = 'intro';
     game.phaseTimer = 1.6;
 
@@ -381,6 +537,8 @@ import { createScene3D } from './scene3d.js';
   }
 
   function beginCurrentStageMatch() {
+    game._loopErrorLogged = false;
+    game.lastTs = 0;
     game.round = 1;
     game.p1 = null;
     game.cpu = null;
@@ -401,6 +559,7 @@ import { createScene3D } from './scene3d.js';
     SFX.click();
     game.mode = 'title';
     game.paused = false;
+    clearAllInputs();
     if (glCanvas) glCanvas.style.display = 'none';
     ui.screenTitle.classList.remove('hidden');
     ui.screenPause.classList.add('hidden');
@@ -537,21 +696,21 @@ import { createScene3D } from './scene3d.js';
         const dmg = Math.round(def.blastDmg * ratio);
         const pushDir = target.x >= x ? 1 : -1;
         const attacker = owner || (target === game.p1 ? game.cpu : game.p1);
-        const fakeAttacker = { ...attacker, facing: pushDir };
-        applyHit(fakeAttacker, target, dmg, 440, -370, true, false, 'explosive', def.clothDmg);
+        applyHit(attacker, target, dmg, 440, -370, true, false, 'explosive', def.clothDmg, pushDir);
       }
     }
 
-    for (let i = game.props.length - 1; i >= 0; i--) {
-      const other = game.props[i];
-      if (other.state !== 'ground') continue;
-      if (Math.abs(other.x - x) <= def.blastRadius * 0.85) {
-        game.props.splice(i, 1);
-        if (other.kind === 'gas') {
-          triggerGasExplosion(other.x, other.y, owner);
-        } else {
-          shatterProp(other);
-        }
+    const nearbyProps = game.props.filter(
+      other => other && other.state === 'ground' && Math.abs(other.x - x) <= def.blastRadius * 0.85
+    );
+    for (const other of nearbyProps) {
+      const idx = game.props.indexOf(other);
+      if (idx === -1) continue;
+      game.props.splice(idx, 1);
+      if (other.kind === 'gas') {
+        triggerGasExplosion(other.x, other.y, owner);
+      } else {
+        shatterProp(other);
       }
     }
   }
@@ -750,8 +909,13 @@ import { createScene3D } from './scene3d.js';
     }
   }
 
-  function applyHit(attacker, defender, dmg, knockX, knockY, isHeavy, isSuper = false, attackType = 'light', clothDmgOverride = null) {
-    if (defender.state === 'ko' || defender.invuln > 0) return;
+  function applyHit(attacker, defender, dmg, knockX, knockY, isHeavy, isSuper = false, attackType = 'light', clothDmgOverride = null, knockDirOverride = null) {
+    if (!defender || defender.state === 'ko' || defender.invuln > 0) return;
+
+    const fallbackAttacker = attacker && attacker.spec ? attacker : (defender === game.p1 ? game.cpu : game.p1);
+    const hitDir = knockDirOverride !== null ? knockDirOverride : (attacker && attacker.facing) || (fallbackAttacker && fallbackAttacker.facing) || 1;
+    const atkX = attacker && typeof attacker.x === 'number' ? attacker.x : (fallbackAttacker ? fallbackAttacker.x : defender.x);
+    const atkSpec = (attacker && attacker.spec) || (fallbackAttacker && fallbackAttacker.spec) || { accent: '#fb923c', accentLight: '#fed7aa', particleShape: 'star' };
 
     const cfg = DIFF_CONFIG[activeDiff()];
     let atkMult = 1;
@@ -773,10 +937,10 @@ import { createScene3D } from './scene3d.js';
       SFX.parry();
       game.hitstop = 0.08;
       spawnShockwave(defender.x, defender.y - 95, '#fef08a', 175);
-      spawnParticles((attacker ? attacker.x : defender.x), defender.y - 95, '#fef08a', 14, 280, 'star');
+      spawnParticles(atkX, defender.y - 95, '#fef08a', 14, 280, 'star');
       addPopup(defender.x, defender.y - 185, '完美彈反！+16氣', '#fef08a', 26);
-      if (attacker && attacker.spec && Math.abs(attacker.x - defender.x) < 225 && attacker.state !== 'ko') {
-        attacker.vx = -attacker.facing * 400;
+      if (attacker && attacker.spec && Math.abs(atkX - defender.x) < 225 && attacker.state !== 'ko') {
+        attacker.vx = -hitDir * 400;
         attacker.state = 'hit';
         attacker.stateTime = 0;
         attacker.stateDur = 0.26;
@@ -790,14 +954,14 @@ import { createScene3D } from './scene3d.js';
       const reduction = hasShieldProp ? 0.95 : (defender.spec.blockReduction || 0.75);
       finalDmg = Math.max(hasShieldProp ? 4 : 8, Math.round(rawDmg * (1 - reduction)));
       defender.hp = Math.max(0, defender.hp - finalDmg);
-      defender.vx = attacker.facing * knockX * 0.35;
+      defender.vx = hitDir * knockX * 0.35;
       defender.sp = Math.min(defender.maxSp, defender.sp + 10);
       if (attacker && typeof attacker.sp === 'number') {
         const gainMult = (!is2PMode() && attacker.isPlayer === false) ? cfg.spMult : 1.0;
         attacker.sp = Math.min(attacker.maxSp, attacker.sp + 6 * gainMult);
       }
       if (defender.x <= 125 || defender.x >= W - 125) {
-        if (attacker) attacker.vx -= attacker.facing * 210;
+        if (attacker) attacker.vx -= hitDir * 210;
       }
 
       if (hasShieldProp) {
@@ -815,7 +979,7 @@ import { createScene3D } from './scene3d.js';
         SFX.block();
         addPopup(defender.x, defender.y - 155, `防禦 -${finalDmg}`, '#38bdf8', 22);
       }
-      spawnParticles((attacker.x + defender.x) / 2, defender.y - 95, '#38bdf8', 10, 220);
+      spawnParticles((atkX + defender.x) / 2, defender.y - 95, '#38bdf8', 10, 220);
       game.hitstop = 0.04;
     } else {
       defender.hitCombo++;
@@ -837,14 +1001,14 @@ import { createScene3D } from './scene3d.js';
       defender.stateDur = isHeavy
         ? (isSuper ? 0.44 : 0.30)
         : (defender.lightHitCount >= 2 ? 0.20 : 0.24);
-      defender.vx = attacker.facing * knockX;
+      defender.vx = hitDir * knockX;
       if (knockY < 0) {
         defender.vy = knockY;
         defender.onPlatform = null;
       }
 
       if (defender.x <= 125 || defender.x >= W - 125) {
-        if (attacker) attacker.vx = -attacker.facing * 240;
+        if (attacker) attacker.vx = -hitDir * 240;
       }
 
       if (attacker && typeof attacker.sp === 'number') {
@@ -879,14 +1043,14 @@ import { createScene3D } from './scene3d.js';
         SFX.explosion();
         game.hitstop = 0.095;
         game.shake = 18;
-        spawnShockwave(defender.x, defender.y - 90, attacker.spec.accent, 190);
-        spawnParticles(defender.x, defender.y - 95, attacker.spec.accentLight, 24, 380, attacker.spec.particleShape || 'star');
+        spawnShockwave(defender.x, defender.y - 90, atkSpec.accent, 190);
+        spawnParticles(defender.x, defender.y - 95, atkSpec.accentLight, 24, 380, atkSpec.particleShape || 'star');
         if (isUsing3D()) scene3d.spawnExplosion3D(defender.x, defender.y - 80);
       } else if (isHeavy) {
         SFX.hitHeavy();
         game.hitstop = 0.075;
         game.shake = 10;
-        spawnParticles(defender.x, defender.y - 95, attacker.spec.accentLight, 18, 340, attacker.spec.particleShape || 'star');
+        spawnParticles(defender.x, defender.y - 95, atkSpec.accentLight, 18, 340, atkSpec.particleShape || 'star');
       } else {
         SFX.hitLight();
         game.hitstop = 0.042;
@@ -902,24 +1066,24 @@ import { createScene3D } from './scene3d.js';
       // Anti-infinite protection
       if (defender.hp > 0) {
         if (attackType === 'light' && defender.lightHitCount >= MAX_LIGHT_CHAIN) {
-          defender.vx = attacker.facing * 480;
+          defender.vx = hitDir * 480;
           defender.vy = -250;
           defender.onPlatform = null;
           defender.stateDur = 0.34;
           defender.invuln = 0.62;
-          if (attacker) attacker.vx = -attacker.facing * 220;
+          if (attacker) attacker.vx = -hitDir * 220;
           defender.hitCombo = 0;
           defender.lightHitCount = 0;
           SFX.escape();
           spawnShockwave(defender.x, defender.y - 95, '#22d3ee', 155);
           addPopup(defender.x, defender.y - 195, '受身脫離！', '#22d3ee', 26);
         } else if (!isSuper && defender.hitCombo >= MAX_COMBO_HITS) {
-          defender.vx = attacker.facing * 540;
+          defender.vx = hitDir * 540;
           defender.vy = -290;
           defender.onPlatform = null;
           defender.stateDur = 0.38;
           defender.invuln = 0.68;
-          if (attacker) attacker.vx = -attacker.facing * 280;
+          if (attacker) attacker.vx = -hitDir * 280;
           defender.hitCombo = 0;
           defender.lightHitCount = 0;
           SFX.escape();
@@ -930,7 +1094,7 @@ import { createScene3D } from './scene3d.js';
     }
 
     if (defender.hp <= 0 && game.mode === 'fighting') {
-      triggerKO(attacker && attacker.spec ? attacker : (defender === game.p1 ? game.cpu : game.p1), defender);
+      triggerKO(fallbackAttacker || (defender === game.p1 ? game.cpu : game.p1), defender);
     }
   }
 
@@ -1228,21 +1392,22 @@ import { createScene3D } from './scene3d.js';
   // 5. UPDATE LOOP
   // =========================================================================
   function damageGroundPropsInRange(attacker, reach) {
-    for (let i = game.props.length - 1; i >= 0; i--) {
-      const pr = game.props[i];
-      if (pr.state !== 'ground') continue;
-      if (Math.sign(pr.x - attacker.x) === attacker.facing && Math.abs(pr.x - attacker.x) <= reach && Math.abs(pr.y - attacker.y) < 110) {
-        pr.hp -= attacker.state === 'heavy' ? 45 : 26;
-        if (pr.hp <= 0) {
-          game.props.splice(i, 1);
-          if (pr.kind === 'gas') {
-            triggerGasExplosion(pr.x, pr.y, attacker);
-          } else {
-            shatterProp(pr, '物件破壞！');
-          }
+    const victims = game.props.filter(
+      pr => pr && pr.state === 'ground' && Math.sign(pr.x - attacker.x) === attacker.facing && Math.abs(pr.x - attacker.x) <= reach && Math.abs(pr.y - attacker.y) < 110
+    );
+    for (const pr of victims) {
+      const idx = game.props.indexOf(pr);
+      if (idx === -1) continue;
+      pr.hp -= attacker.state === 'heavy' ? 45 : 26;
+      if (pr.hp <= 0) {
+        game.props.splice(idx, 1);
+        if (pr.kind === 'gas') {
+          triggerGasExplosion(pr.x, pr.y, attacker);
         } else {
-          spawnParticles(pr.x, pr.y - 30, '#fde047', 6, 180, 'spark');
+          shatterProp(pr, '物件破壞！');
         }
+      } else {
+        spawnParticles(pr.x, pr.y - 30, '#fde047', 6, 180, 'spark');
       }
     }
   }
@@ -1255,7 +1420,7 @@ import { createScene3D } from './scene3d.js';
     }
   }
 
-  function updateFighter(f, opp, dt, ctrlKeys, ctrlPressed) {
+  function updateFighter(f, opp, dt, ctrlKeys, ctrlPressed, nowMs = Math.max(1, performance.now())) {
     const spRate = (!f.isPlayer && !is2PMode()) ? DIFF_CONFIG[activeDiff()].spMult * 5.2 : 5.2;
     if (game.mode === 'fighting' && f.state !== 'ko') {
       f.sp = Math.min(f.maxSp, f.sp + dt * spRate);
@@ -1291,7 +1456,7 @@ import { createScene3D } from './scene3d.js';
 
     // Active Escape ("受身反擊") during multi-hit stun
     if (game.mode === 'fighting' && f.state === 'hit' && f.sp >= ACTIVE_ESCAPE_COST) {
-      if (ctrlKeys && ctrlPressed && f.hitCombo >= 2 && (ctrlPressed.dash || ctrlPressed.down)) {
+      if (ctrlKeys && ctrlPressed && f.hitCombo >= 2 && (consumeBuffered(ctrlPressed, 'dash', nowMs) || consumeBuffered(ctrlPressed, 'down', nowMs))) {
         triggerActiveEscape(f, opp);
         return;
       }
@@ -1312,17 +1477,17 @@ import { createScene3D } from './scene3d.js';
     if (ctrlKeys && ctrlPressed && game.mode === 'fighting' && f.state !== 'hit' && f.state !== 'ko') {
       const attacking = ['light', 'heavy', 'special', 'super', 'dash'].includes(f.state);
 
-      if (ctrlPressed.useProp && !attacking) {
+      if (!attacking && consumeBuffered(ctrlPressed, 'useProp', nowMs)) {
         pickupOrUseProp(f);
-      } else if (ctrlPressed.super && !attacking) {
+      } else if (!attacking && consumeBuffered(ctrlPressed, 'super', nowMs)) {
         startAttack(f, 'super');
-      } else if (ctrlPressed.special && !attacking) {
+      } else if (!attacking && consumeBuffered(ctrlPressed, 'special', nowMs)) {
         startAttack(f, 'special');
-      } else if (ctrlPressed.heavy && !attacking) {
+      } else if (!attacking && consumeBuffered(ctrlPressed, 'heavy', nowMs)) {
         startAttack(f, 'heavy');
-      } else if (ctrlPressed.light && !attacking) {
+      } else if (!attacking && consumeBuffered(ctrlPressed, 'light', nowMs)) {
         startAttack(f, 'light');
-      } else if (ctrlPressed.dash && !attacking && f.dashCd <= 0) {
+      } else if (!attacking && f.dashCd <= 0 && consumeBuffered(ctrlPressed, 'dash', nowMs)) {
         f.lightSpamCount = 0;
         f.state = 'dash';
         f.stateTime = 0;
@@ -1335,7 +1500,7 @@ import { createScene3D } from './scene3d.js';
         spawnParticles(f.x, f.y - 20, '#cbd5e1', 7, 160);
       } else if (!attacking) {
         // Double-tap down drops through standable Smash platforms
-        if (ctrlPressed.down) {
+        if (consumeBuffered(ctrlPressed, 'down', nowMs)) {
           if (f.onPlatform && f.downTapTimer > 0) {
             dropFromPlatform(f);
             f.downTapTimer = 0;
@@ -1344,7 +1509,7 @@ import { createScene3D } from './scene3d.js';
           }
         }
 
-        if (ctrlKeys.down && ctrlPressed.up && f.onPlatform) {
+        if (ctrlKeys.down && f.onPlatform && consumeBuffered(ctrlPressed, 'up', nowMs)) {
           dropFromPlatform(f);
         } else if (ctrlKeys.down && isGrounded(f)) {
           if (f.state !== 'block') {
@@ -1360,7 +1525,7 @@ import { createScene3D } from './scene3d.js';
           const craterSlow = isUsing3D() && !f.onPlatform && scene3d.getTerrainStateAt(f.x) === 'collapsed' ? 0.84 : 1.0;
           f.vx = move * f.spec.speed * craterSlow;
 
-          if (ctrlPressed.up) {
+          if (consumeBuffered(ctrlPressed, 'up', nowMs)) {
             if (isGrounded(f)) {
               f.onPlatform = null;
               f.vy = f.spec.jumpVel;
@@ -1540,18 +1705,19 @@ import { createScene3D } from './scene3d.js';
           damageStallsAt(f.x, 150, 28);
         }
       }
-      for (let i = game.props.length - 1; i >= 0; i--) {
-        const pr = game.props[i];
-        if (pr.state === 'ground' && Math.abs(pr.x - f.x) <= 145 && Math.abs(pr.y - f.y) < 95) {
-          game.props.splice(i, 1);
-          if (pr.kind === 'gas') triggerGasExplosion(pr.x, pr.y, f);
-          else shatterProp(pr, '震碎物件！');
-        }
+      const toBreak = game.props.filter(
+        pr => pr && pr.state === 'ground' && Math.abs(pr.x - f.x) <= 145 && Math.abs(pr.y - f.y) < 95
+      );
+      for (const pr of toBreak) {
+        const idx = game.props.indexOf(pr);
+        if (idx === -1) continue;
+        game.props.splice(idx, 1);
+        if (pr.kind === 'gas') triggerGasExplosion(pr.x, pr.y, f);
+        else shatterProp(pr, '震碎物件！');
       }
       if (Math.abs(opp.x - f.x) <= 165 && Math.abs(opp.y - f.y) <= 115) {
         const slamDir = opp.x >= f.x ? 1 : -1;
-        const fakeAtk = { ...f, facing: slamDir };
-        applyHit(fakeAtk, opp, Math.round((f.spec.heavyDmg || 118) * 1.05), 370, -340, true, false, 'heavy');
+        applyHit(f, opp, Math.round((f.spec.heavyDmg || 118) * 1.05), 370, -340, true, false, 'heavy', null, slamDir);
       }
       finishAttackState(f);
     }
@@ -1567,7 +1733,9 @@ import { createScene3D } from './scene3d.js';
   function updateProps(dt) {
     const plats = getActivePlatforms();
     for (let i = game.props.length - 1; i >= 0; i--) {
+      if (i >= game.props.length) continue;
       const pr = game.props[i];
+      if (!pr) continue;
       const def = PROP_DEFS[pr.kind];
 
       if (pr.state === 'thrown') {
@@ -1583,6 +1751,7 @@ import { createScene3D } from './scene3d.js';
           game.props.splice(i, 1);
           if (pr.kind === 'gas') {
             triggerGasExplosion(pr.x, pr.y, pr.owner);
+            i = Math.min(i, game.props.length);
           } else {
             if (pr.kind === 'wok' || pr.kind === 'signshield') SFX.metalClang(); else SFX.woodSmash();
             applyHit(pr.owner, target, def.throwDmg, 360, -240, true, false, 'heavy', def.clothDmg);
@@ -1607,6 +1776,7 @@ import { createScene3D } from './scene3d.js';
           if (pr.kind === 'gas') {
             game.props.splice(i, 1);
             triggerGasExplosion(pr.x, pr.y, pr.owner);
+            i = Math.min(i, game.props.length);
             continue;
           }
           if (landedPlat) damageStallsAt(pr.x, 120, 26);
@@ -1717,8 +1887,8 @@ import { createScene3D } from './scene3d.js';
               addPopup(target.x, target.y - 185, '完美彈反！+16氣', '#fef08a', 26);
             } else {
               const pushDir = target.x >= pr.x ? 1 : -1;
-              const fakeOwner = { ...pr.owner, facing: pushDir };
-              applyHit(fakeOwner, target, pr.dmg, 210, -470, true, false, 'special');
+              const realOwner = pr.owner && pr.owner.spec ? pr.owner : (target === game.p1 ? game.cpu : game.p1);
+              applyHit(realOwner, target, pr.dmg, 210, -470, true, false, 'special', null, pushDir);
             }
           }
           if (pr.phaseTimer <= 0) {
@@ -1761,14 +1931,16 @@ import { createScene3D } from './scene3d.js';
 
       // Check collision with ground props / gas
       for (let pi = game.props.length - 1; pi >= 0; pi--) {
+        if (pi >= game.props.length) continue;
         const prop = game.props[pi];
-        if (prop.state !== 'ground') continue;
+        if (!prop || prop.state !== 'ground') continue;
         if (Math.abs(pr.x - prop.x) < pr.radius + 34 && Math.abs(pr.y - (prop.y - 40)) < pr.radius + 45) {
           prop.hp -= pr.isSuper ? 70 : 40;
           if (prop.hp <= 0) {
             game.props.splice(pi, 1);
             if (prop.kind === 'gas') {
               triggerGasExplosion(prop.x, prop.y, pr.owner);
+              pi = Math.min(pi, game.props.length);
             } else {
               shatterProp(prop);
             }
@@ -1839,8 +2011,8 @@ import { createScene3D } from './scene3d.js';
             }
             if (target && Math.hypot(target.x - pr.x, (target.y - 60) - surfaceY) <= pr.splash) {
               const pushDir = target.x >= pr.x ? 1 : -1;
-              const fakeOwner = { ...pr.owner, facing: pushDir };
-              applyHit(fakeOwner, target, Math.round(pr.dmg * 0.8), 310, -240, true, false, 'special');
+              const realOwner = pr.owner && pr.owner.spec ? pr.owner : (target === game.p1 ? game.cpu : game.p1);
+              applyHit(realOwner, target, Math.round(pr.dmg * 0.8), 310, -240, true, false, 'special', null, pushDir);
             }
             game.projectiles.splice(i, 1);
             continue;
@@ -1886,6 +2058,7 @@ import { createScene3D } from './scene3d.js';
 
   function update(dt) {
     game.lastDt = dt;
+    pollGamepads();
 
     for (const b of ballots) {
       b.x += b.vx * dt;
@@ -1897,8 +2070,8 @@ import { createScene3D } from './scene3d.js';
     }
 
     if (game.mode === 'title' || game.paused) {
-      for (const k in keyPressed1) keyPressed1[k] = false;
-      for (const k in keyPressed2) keyPressed2[k] = false;
+      clearPressed(keyPressed1);
+      clearPressed(keyPressed2);
       return;
     }
 
@@ -1911,8 +2084,6 @@ import { createScene3D } from './scene3d.js';
 
     if (game.hitstop > 0) {
       game.hitstop -= dt;
-      for (const k in keyPressed1) keyPressed1[k] = false;
-      for (const k in keyPressed2) keyPressed2[k] = false;
       return;
     }
 
@@ -1950,12 +2121,13 @@ import { createScene3D } from './scene3d.js';
       }
       updateFighter(game.p1, game.cpu, dt, null, null);
       updateFighter(game.cpu, game.p1, dt, null, null);
-      for (const k in keyPressed1) keyPressed1[k] = false;
-      for (const k in keyPressed2) keyPressed2[k] = false;
+      clearPressed(keyPressed1);
+      clearPressed(keyPressed2);
       return;
     }
 
     if (game.mode === 'fighting') {
+      const nowMs = Math.max(1, performance.now());
       game.timer -= dt;
       if (game.timer <= 0) {
         game.timer = 0;
@@ -1987,11 +2159,11 @@ import { createScene3D } from './scene3d.js';
 
       if (!is2PMode()) {
         updateAI(dt);
-        updateFighter(game.p1, game.cpu, dt, keys1, keyPressed1);
-        updateFighter(game.cpu, game.p1, dt, null, null);
+        updateFighter(game.p1, game.cpu, dt, mergedKeys(keys1, gpKeys1), keyPressed1, nowMs);
+        updateFighter(game.cpu, game.p1, dt, null, null, nowMs);
       } else {
-        updateFighter(game.p1, game.cpu, dt, keys1, keyPressed1);
-        updateFighter(game.cpu, game.p1, dt, keys2, keyPressed2);
+        updateFighter(game.p1, game.cpu, dt, mergedKeys(keys1, gpKeys1), keyPressed1, nowMs);
+        updateFighter(game.cpu, game.p1, dt, mergedKeys(keys2, gpKeys2), keyPressed2, nowMs);
       }
 
       const sep = game.cpu.x - game.p1.x;
@@ -2019,9 +2191,6 @@ import { createScene3D } from './scene3d.js';
         }
       }
     }
-
-    for (const k in keyPressed1) keyPressed1[k] = false;
-    for (const k in keyPressed2) keyPressed2[k] = false;
   }
 
   function finishMatch() {
@@ -2623,12 +2792,24 @@ import { createScene3D } from './scene3d.js';
   }
 
   function loop(ts) {
+    game.rafId = requestAnimationFrame(loop);
     if (!game.lastTs) game.lastTs = ts;
     const dt = Math.min(0.04, (ts - game.lastTs) / 1000);
     game.lastTs = ts;
-    update(dt);
-    render(ts);
-    game.rafId = requestAnimationFrame(loop);
+    try {
+      update(dt);
+      render(ts);
+    } catch (err) {
+      if (!game._loopErrorLogged) {
+        game._loopErrorLogged = true;
+        console.error('[political-brawl] frame error, auto-paused:', err);
+      }
+      if ((game.mode === 'fighting' || game.mode === 'intro') && !game.paused) {
+        game.paused = true;
+        ui.screenPause.classList.remove('hidden');
+        ui.btnPause.textContent = '繼續';
+      }
+    }
   }
 
   // =========================================================================
@@ -2821,7 +3002,11 @@ import { createScene3D } from './scene3d.js';
       return;
     }
     if (e.key === 'Enter' && game.mode === 'title') {
-      startMatch();
+      const tag = document.activeElement ? document.activeElement.tagName : '';
+      const helpOpen = ui.modalHelp && !ui.modalHelp.classList.contains('hidden');
+      if (!helpOpen && !['SELECT', 'BUTTON', 'INPUT', 'TEXTAREA'].includes(tag)) {
+        startMatch();
+      }
       return;
     }
     const mapped = mapKeyboardEvent(e);
@@ -2831,7 +3016,7 @@ import { createScene3D } from './scene3d.js';
     }
     const kBuf = mapped.player === 1 ? keys1 : keys2;
     const pBuf = mapped.player === 1 ? keyPressed1 : keyPressed2;
-    if (!kBuf[mapped.action] && mapped.action in pBuf) pBuf[mapped.action] = true;
+    if (!kBuf[mapped.action] && mapped.action in pBuf) triggerAction(pBuf, mapped.action);
     kBuf[mapped.action] = true;
   });
 
@@ -2842,12 +3027,17 @@ import { createScene3D } from './scene3d.js';
     kBuf[mapped.action] = false;
   });
 
+  window.addEventListener('blur', clearAllInputs);
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) clearAllInputs();
+  });
+
   document.querySelectorAll('#controls-bar [data-key]').forEach((btn) => {
     const action = btn.dataset.key;
     const press = (ev) => {
       ev.preventDefault();
       btn.classList.add('active');
-      if (!keys1[action] && action in keyPressed1) keyPressed1[action] = true;
+      if (!keys1[action] && action in keyPressed1) triggerAction(keyPressed1, action);
       keys1[action] = true;
     };
     const release = (ev) => {

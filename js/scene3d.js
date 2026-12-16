@@ -564,8 +564,7 @@ export function createScene3D(glCanvas) {
   const renderer = new THREE.WebGLRenderer({
     canvas: glCanvas,
     antialias: true,
-    alpha: false,
-    preserveDrawingBuffer: true
+    alpha: false
   });
   renderer.setSize(W, H, false);
   renderer.setPixelRatio(1);
@@ -595,6 +594,7 @@ export function createScene3D(glCanvas) {
 
   const crackTex = makeCrackTexture();
   const signShieldTex = makeSignTexture('夜市特賣', '特製防爆盾', '#083344', '#22d3ee', '#ecfeff');
+  signShieldTex.userData.shared = true;
 
   // =========================================================================
   // THEME 1: LIUHE NIGHT MARKET (六合夜市 3D)
@@ -995,7 +995,7 @@ export function createScene3D(glCanvas) {
   }
 
   // =========================================================================
-  // 6. Dynamic Pools: Props, Projectiles (Straight/Parabolic/Burrow), Debris
+  // 6. Dynamic Pools: Props, Projectiles, Debris & Fixed Explosion Light Pool
   // =========================================================================
   const propMeshes = new Map();
   const projMeshes = new Map();
@@ -1003,12 +1003,47 @@ export function createScene3D(glCanvas) {
   const fireballs = [];
   const shockRings = [];
 
+  function disposeObject(obj) {
+    if (!obj) return;
+    obj.traverse((child) => {
+      if (child.geometry) child.geometry.dispose();
+      if (child.material) {
+        const mats = Array.isArray(child.material) ? child.material : [child.material];
+        for (const m of mats) {
+          if (m.userData && m.userData.shared) continue;
+          if (m.map && !(m.map.userData && m.map.userData.shared)) m.map.dispose();
+          if (m.emissiveMap && !(m.emissiveMap.userData && m.emissiveMap.userData.shared)) m.emissiveMap.dispose();
+          m.dispose();
+        }
+      }
+    });
+  }
+
+  const explosionLightPool = Array.from({ length: 2 }, () => {
+    const l = new THREE.PointLight(0xff7b00, 0, 18, 1.4);
+    l.userData.busy = false;
+    scene.add(l);
+    return l;
+  });
+
+  function acquireExplosionFlash(wx, wy, wz) {
+    let flash = explosionLightPool.find(l => !l.userData.busy);
+    if (!flash) flash = explosionLightPool[0];
+    flash.userData.busy = true;
+    flash.position.set(wx, wy, wz);
+    flash.intensity = 10;
+    return flash;
+  }
+
   const projTexCache = {
     fortune: makeBadgeBillboardTexture('發大財!', '#b45309', '#fef08a', '#fef08a'),
     tariff: makeBadgeBillboardTexture('關稅+100%', '#854d0e', '#fde047', '#fef9c3'),
     speech: makeBadgeBillboardTexture('太離譜了!', '#ffffff', '#7c3aed', '#6d28d9'),
     sop: makeBadgeBillboardTexture('SOP筆記', '#f8fafc', '#334155', '#0f172a')
   };
+  Object.values(projTexCache).forEach((tex) => {
+    if (tex) tex.userData.shared = true;
+  });
 
   function makeProjectileMesh(pr) {
     const g = new THREE.Group();
@@ -1200,9 +1235,7 @@ export function createScene3D(glCanvas) {
     const wx = toWorldX(gameX);
     const wy = Math.max(0.5, toWorldY(gameY));
 
-    const flash = new THREE.PointLight(0xff7b00, 10, 18, 1.4);
-    flash.position.set(wx, wy + 0.8, 0.8);
-    scene.add(flash);
+    const flash = acquireExplosionFlash(wx, wy + 0.8, 0.8);
 
     const core = new THREE.Mesh(
       new THREE.SphereGeometry(0.7, 16, 12),
@@ -1274,7 +1307,10 @@ export function createScene3D(glCanvas) {
       return;
     }
     slot.group.visible = true;
-    slot.tex.needsUpdate = true;
+    if (fighter.spriteRenderer && fighter.spriteRenderer.dirty) {
+      slot.tex.needsUpdate = true;
+      fighter.spriteRenderer.dirty = false;
+    }
 
     const wx = toWorldX(fighter.x);
     const dip = getTerrainDipAt(fighter.x);
@@ -1333,7 +1369,9 @@ export function createScene3D(glCanvas) {
     const heldKind = fighter.heldProp ? fighter.heldProp.kind : null;
     if (slot.heldKind !== heldKind) {
       while (slot.heldSlot.children.length > 0) {
-        slot.heldSlot.remove(slot.heldSlot.children[0]);
+        const old = slot.heldSlot.children[0];
+        slot.heldSlot.remove(old);
+        disposeObject(old);
       }
       slot.heldKind = heldKind;
       if (heldKind) {
@@ -1515,6 +1553,7 @@ export function createScene3D(glCanvas) {
     for (const [id, entry] of propMeshes.entries()) {
       if (!activeIds.has(id)) {
         scene.remove(entry.root);
+        disposeObject(entry.root);
         propMeshes.delete(id);
       }
     }
@@ -1578,6 +1617,7 @@ export function createScene3D(glCanvas) {
     for (const [id, mesh] of projMeshes.entries()) {
       if (!activeIds.has(id)) {
         scene.remove(mesh);
+        disposeObject(mesh);
         projMeshes.delete(id);
       }
     }
@@ -1646,6 +1686,7 @@ export function createScene3D(glCanvas) {
       d.life -= dt;
       if (d.life <= 0) {
         scene.remove(d.mesh);
+        disposeObject(d.mesh);
         debrisList.splice(i, 1);
         continue;
       }
@@ -1668,7 +1709,7 @@ export function createScene3D(glCanvas) {
       }
     }
 
-    // Fireballs
+    // Fireballs (PointLight is pooled and stays attached to scene)
     for (let i = fireballs.length - 1; i >= 0; i--) {
       const fb = fireballs[i];
       fb.life -= dt;
@@ -1677,11 +1718,16 @@ export function createScene3D(glCanvas) {
       fb.outer.scale.setScalar(1 + p * 4.6);
       fb.core.material.opacity = Math.max(0, 1 - p * 1.1);
       fb.outer.material.opacity = Math.max(0, 0.75 - p * 0.85);
-      fb.flash.intensity = Math.max(0, (1 - p) * 10);
+      if (fb.flash) fb.flash.intensity = Math.max(0, (1 - p) * 10);
       if (fb.life <= 0) {
         scene.remove(fb.core);
+        disposeObject(fb.core);
         scene.remove(fb.outer);
-        scene.remove(fb.flash);
+        disposeObject(fb.outer);
+        if (fb.flash) {
+          fb.flash.intensity = 0;
+          fb.flash.userData.busy = false;
+        }
         fireballs.splice(i, 1);
       }
     }
@@ -1695,6 +1741,7 @@ export function createScene3D(glCanvas) {
       sr.mesh.material.opacity = Math.max(0, 1 - p);
       if (sr.life <= 0) {
         scene.remove(sr.mesh);
+        disposeObject(sr.mesh);
         shockRings.splice(i, 1);
       }
     }

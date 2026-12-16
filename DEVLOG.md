@@ -6,14 +6,14 @@
 
 ## 1. 專案總覽
 
-- **專案名稱**：政壇大亂鬥：六合夜市 × 立法院 3D 雙人闖關 (`1P VS PC / 連勝 / 2P`) — Web Arcade Edition **v3.2.0**
+- **專案名稱**：政壇大亂鬥：六合夜市 × 立法院 3D 雙人闖關 (`1P VS PC / 連勝 / 2P`) — Web Arcade Edition **v3.3.0**
 - **線上遊玩網址（GitHub Pages）**：https://mayfish22.github.io/political-brawl/
 - **GitHub Repository**：https://github.com/mayfish22/political-brawl
 - **Google Drive 協作資料夾**：https://drive.google.com/drive/folders/1bsG8FlrLOy3SxLtaaN3coNtnMG754mx1
   - Drive 資料夾 ID：`1bsG8FlrLOy3SxLtaaN3coNtnMG754mx1`
 - **Google Drive 圖檔資源資料夾（`assets/`）**：https://drive.google.com/drive/folders/1XTqHCVr-JPQfGNMk-KA4dRPmLxyGm9o1
-  - 內含 2 張場景圖（`title-bg.jpg`、`stage-bg.jpg`）及 `sprites/` 子資料夾（https://drive.google.com/drive/folders/1kzJUpw2HNdXdSV359iRA-C4tLrlNKRnd ，含全部 10 位角色精靈圖表）
-- **目前狀態**：v3.2.0 已發佈上線（2026-12-15，一屏同框 RWD、簡單難度重調、5 關連勝闖關、1P/2P 同鍵盤、六合夜市／立法院雙 3D 可站立高台、完美彈反、空中重砸與拋物線／遁地遠程氣功）
+  - 內含 2 張場景圖（`title-bg.jpg`、`stage-bg.jpg`）及 `sprites/` 子資料夾（https://drive.google.com/drive/folders/1kzJUpw2HNdXdSV359iRA-C4tLrlNKRnd ，保存全部 10 位角色原始圖表）
+- **目前狀態**：**v3.3.0** 已發佈上線（2026-12-16，P0 主迴圈異常容錯與 `game.props`/`applyHit` 根因修復、WebP 輕量精靈、Three.js `disposeObject()` 與光源池、0.12s 輸入緩衝、Bluetooth Gamepad API、離線預編譯靜態 Tailwind CSS）
 
 ---
 
@@ -22,23 +22,23 @@
 ### 2.1 檔案清單
 | 檔案 / 目錄 | 說明 |
 | --- | --- |
-| `index.html` | 零捲動自適應主頁面外殼（雙畫布 `#gl-canvas` + `#game-canvas`、3 種模式、3 座舞台切換與可收合觸控按鍵列） |
+| `index.html` | 零捲動自適應主頁面外殼（雙畫布 `#gl-canvas` + `#game-canvas`、3 種模式、3 座舞台切換、藍芽手把狀態與靜態 CSS） |
+| `css/tailwind.min.css` | 透過 Tailwind CSS v3.4.17 CLI 預編譯壓縮產出之純靜態樣式檔（約 19 KB） |
 | `js/` | 模組化引擎與 3D 資源：`game.js`、`scene3d.js`、`clothDamage.js`、`roster.js`、`sfx.js`、`vendor/three.module.min.js`（Three.js r170） |
 | `assets/title-bg.jpg` | 標題畫面背景（`1280×720` JPEG） |
 | `assets/stage-bg.jpg` | 投開票所對戰場景背景（`1280×720` JPEG） |
-| `assets/sprites/*.png` | 全 10 位角色精靈圖表（統一 `720×800` RGBA PNG，3 欄 × 4 列、`240×200` 格狀對齊）：`rocket`、`saber`、`mega`、`veg`、`tariff`、`aura`、`wind`、`shield`、`podium`、`doc` |
+| `assets/sprites/*.webp` | 全 10 位角色精靈圖表（WebP q85，合計 910 KB，3 欄 × 4 列、`240×200` 格狀對齊）：`rocket`、`saber`、`mega`、`veg`、`tariff`、`aura`、`wind`、`shield`、`podium`、`doc` |
 | `README.md` | 專案簡介、線上遊玩連結、全 10 角色列表與操作／連段保護說明 |
 | `.nojekyll` | 空白標記檔，告知 GitHub Pages 略過 Jekyll 編譯，直接以純靜態檔案形式提供服務 |
 | `DEVLOG.md` | 本開發與部署記錄文件（於 GitHub 與 Google Drive 同步維護） |
 
 ### 2.2 技術堆疊與相依資源
-- **架構特性**：零建置步驟（Zero-build）純靜態網頁，無須 Node.js bundler 或後端伺服器。
-- **外部 CDN 相依**：
-  - `Tailwind CSS 3.4.17`（`https://cdn.tailwindcss.com/3.4.17`）— UI 版面與選單樣式
-  - `Google Fonts`（`Inter`、`Noto Sans TC`）— 繁體中文與街機介面字型
+- **架構特性**：純靜態網頁部署（靜態 HTML + ES Modules + 預編譯 `css/tailwind.min.css`），零執行期 CDN CSS 編譯風險。
+- **外部資源**：
+  - `Google Fonts`（`<link>` 非阻塞式載入 `Inter`、`Noto Sans TC`）— 繁體中文與街機介面字型
 - **音效與資料儲存**：
   - Web Audio API（`SFX` 模組）：依各角色 `projStyle` 即時合成點擊、揮擊、重擊、防禦、受身脫離、氣功波、奧義與 K.O. 音效（零外部音訊檔）。
-  - 本地戰績儲存：`localStorage`（key：`political_brawl_record`）保存玩家勝敗場數 `{ wins, losses }`。
+  - 本地戰績儲存：`localStorage`（key：`political_brawl_record_v2`，含完整欄位型別轉型防護）。
 
 ### 2.3 全 10 位可選角色（`ROSTER`）
 依主視覺圖從左至右收錄全 10 位角色（`ROSTER_ORDER`）：
@@ -68,6 +68,20 @@
 ---
 
 ## 3. 開發與部署歷程記錄（Changelog）
+
+### 2026-12-16 (v3.3.0) — P0 主迴圈凍結根因除錯 × P1 效能／手把體感升級 × P2 靜態 CSS 預編譯
+- **P0 凍結容錯與兩大崩潰根因修復（`js/game.js`）**：
+  - 主迴圈 `loop(ts)` 改為幀首優先排程 `requestAnimationFrame(loop)`，並將 `update(dt)` / `render(ts)` 包覆 `try/catch`：發生例外時僅記錄一次錯訊 `[political-brawl] frame error, auto-paused` 並自動開啟暫停選單，讓玩家可直接重開或返回主選單而不再永久凍結；`beginCurrentStageMatch()` 同步重置 `_loopErrorLogged` 與 `lastTs`。
+  - 根因一（連鎖瓦斯引爆越界）：重構 `triggerGasExplosion()`、`damageGroundPropsInRange()`、空中重砸、`updateProps()` 與 `updateProjectiles()`，改採 `filter + indexOf` 物件快照與索引邊界保護，防止連鎖炸毀鄰近物件後 `game.props` 長度縮減導致回頭讀取 `undefined.state / undefined.kind`。
+  - 根因二（淺拷貝 `attacker` 遺失屬性）：移除所有 `{ ...attacker }` 淺拷貝寫法，為 `applyHit()` 新增 `knockDirOverride` 與完整 null 防護（`defender`、`atkX`、`atkSpec`、`fallbackAttacker`），確保爆炸與遠程濺射安全執行並傳入有效 `winner` 給 `triggerKO()`。
+- **P1 效能優化、輸入緩衝與藍芽手把（`js/clothDamage.js` / `js/scene3d.js` / `js/game.js` / `assets/sprites/*.webp`）**：
+  - **精靈圖轉 WebP**：10 張角色精靈圖全面轉為 WebP q85（4,270 KB → 910 KB，體積下降 **78.7%**）；Google Drive 原始 `.png` 與專案資產資料夾保留供協作者查閱。
+  - **精靈快取與零冗餘上傳**：`FighterSpriteRenderer` 追蹤 `_lastKey` 與 `dirty` 旗標，未換格、未換破衣等級且未閃白時跳過重繪與 GPU 貼圖上傳。
+  - **3D 資源釋放與光源池化**：新增 `disposeObject()` 在移除道具／投射物／碎片／火球／震波時釋放 GPU `geometry`、`material` 與非共用 `map`；移除未使用的 `preserveDrawingBuffer: true`；以 2 盞固定 `explosionLightPool` 重用取代爆炸時動態新增光源引起的 shader 重編譯。
+  - **輸入衛生與街機體感**：主選單新增 `Enter` 焦點守衛（`<select>` / `<button>` / `<input>` / `<textarea>` 聚焦或說明彈窗開啟時不誤觸開戰）；監聽 `blur` / `visibilitychange` 觸發 `clearAllInputs()`；導入 **120ms（`0.12s`）時間戳動作緩衝** 且於 `hitstop` 期間保留按鍵，連段銜接更流暢；新增 **Bluetooth / USB Gamepad API** 支援與頂部 `#gamepad-badge`（`2P` 模式單手把預設控 2P 並可點擊切換 1P/2P）。
+- **P2 穩定性與離線 CSS（`index.html` / `css/tailwind.min.css` / `js/game.js`）**：
+  - `localStorage` 戰績載入對所有數值欄位執行 `Number(...) || 0` 轉型防護，避免舊版缺失 `maxCombo` / `stallsBroken` / `gasBlasts` 時累積成 `NaN`。
+  - 移除外部 `cdn.tailwindcss.com` Play CDN 與阻塞式 Google Fonts `@import`，預編譯產出靜態 **`css/tailwind.min.css`**（約 19 KB）並改採 `<link>` 非阻塞字型載入。
 
 ### 2026-12-15 (v2.0.1) — 網頁常駐版號顯示與圖檔資源歸檔
 - **介面版號呈現**：於 `index.html` 頂部工具列（`#app-version-badge`）、標題畫面（`#title-version-badge`）與招式說明彈窗（`#help-version-badge`）加入版號徽章，並集中由常數 `APP_VERSION`（及 `syncVersionBadges()`）統一維護。

@@ -12,19 +12,33 @@ export class FighterSpriteRenderer {
     this.canvas.width = CELL_W;
     this.canvas.height = CELL_H;
     this.ctx = this.canvas.getContext('2d');
+    this._lastKey = '';
+    this.dirty = true;
+  }
+
+  invalidate() {
+    this._lastKey = '';
+    this.dirty = true;
   }
 
   /**
-   * Redraws the 240x200 fighter canvas for the current animation frame and clothing damage tier.
-   * Returns true if sheet was ready and drawn.
+   * Redraws the 240x200 fighter canvas only when frame, clothing damage, or flash state changes.
+   * Returns true if redrawn, false if cache matched or sheet not ready.
    */
   updateFrame(sheetImg, sx, sy, clothTier, spec, hitFlash, invulnBlink, nowSec) {
-    const ctx = this.ctx;
-    ctx.clearRect(0, 0, CELL_W, CELL_H);
-
     if (!sheetImg || !sheetImg.complete || sheetImg.naturalWidth <= 0) {
       return false;
     }
+
+    const flutterTick = clothTier >= 3 ? Math.floor(nowSec * 12) : 0;
+    const key = `${sheetImg.src}|${sx}|${sy}|${clothTier}|${hitFlash ? 1 : 0}|${invulnBlink ? 1 : 0}|${flutterTick}`;
+    if (key === this._lastKey) {
+      return false;
+    }
+    this._lastKey = key;
+
+    const ctx = this.ctx;
+    ctx.clearRect(0, 0, CELL_W, CELL_H);
 
     ctx.save();
     if (invulnBlink) {
@@ -45,6 +59,7 @@ export class FighterSpriteRenderer {
       ctx.restore();
     }
 
+    this.dirty = true;
     return true;
   }
 

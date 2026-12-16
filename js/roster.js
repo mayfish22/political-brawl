@@ -2,7 +2,7 @@
 // Constants, Stages, 10-Fighter Roster, AI Config & Night Market Props
 // ============================================================================
 
-export const APP_VERSION = 'v3.2.0';
+export const APP_VERSION = 'v3.3.0';
 export const BUILD_DATE = '2026-12-15';
 
 export const W = 1280;
